@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.20)
+project(XROS LANGUAGES CXX)
+add_library(xros INTERFACE)
+target_include_directories(xros INTERFACE include)
+target_compile_features(xros INTERFACE cxx_std_20)
+
+enable_testing()
+add_executable(workspace_test tests/workspace.cpp)
+target_link_libraries(workspace_test PRIVATE xros)
+add_test(NAME workspace COMMAND workspace_test)
+
+if(WIN32)
+    add_executable(xros_demo WIN32 src/demo.cpp)
+    target_link_libraries(xros_demo PRIVATE xros user32 gdi32)
+endif()

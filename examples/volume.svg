@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 16">
+  <rect width="108" height="16" rx="8" fill="#132B33"/>
+  <rect x="4" y="4" width="[[ VOLUME_WIDTH ]]" height="8" rx="4" fill="[[ FILL_COLOR ]]"/>
+</svg>
