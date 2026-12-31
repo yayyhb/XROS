@@ -2,7 +2,7 @@
 
 ## Entwurf
 
-Der erste Versuch nutzt einen Windows-PC als Quelle und führt XROS auf demselben PC aus. Die Brille erhält die XR-Ansicht über die jeweilige Laufzeit. So lässt sich zuerst die Lesbarkeit echter Fenster prüfen. Für eigenständige Brillen werden später Bilder und Eingaben zwischen PC und Brille übertragen.
+Der erste Versuch nutzt einen Windows-PC als Quelle und führt XOROS auf demselben PC aus. Die Brille erhält die XR-Ansicht über die jeweilige Laufzeit. So lässt sich zuerst die Lesbarkeit echter Fenster prüfen. Für eigenständige Brillen werden später Bilder und Eingaben zwischen PC und Brille übertragen.
 
 | Baustein | Aufgabe | Grenze |
 |---|---|---|

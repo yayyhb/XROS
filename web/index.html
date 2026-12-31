@@ -1,0 +1,100 @@
+﻿<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_self">
+<title>XOROS · Elementstudio</title>
+<link rel="stylesheet" href="studio.css">
+<style>html{color-scheme:dark}</style>
+<script defer src="studio.js"></script>
+</head>
+<body>
+<header><a class="brand" href="#studio">◈ XOROS</a><nav><a href="#studio">Studio</a><a href="#gallery">Beispiele</a><a href="#index">Elementindex</a></nav></header>
+<noscript>Bitte JavaScript für die Live-Beispiele aktivieren.</noscript>
+<main>
+<hgroup id="studio"><p class="tag">XOROS &nbsp; / &nbsp; UI-LABOR &nbsp; 01</p><h1>Elementstudio</h1>
+<p>Gestalte die Schriftprobe und teste Bewegung direkt auf der Fläche.</p></hgroup>
+<div class="studio">
+<section class="stage" aria-label="Live-Vorschau">
+<svg viewBox="0 0 400 240" aria-hidden="true">
+<defs><linearGradient id="tint"><stop stop-color="#65f5d2"/><stop offset="1" stop-color="#a691ff"/></linearGradient></defs>
+<g id="orbit" fill="none" stroke="url(#tint)" stroke-width="2"></g>
+<circle cx="200" cy="120" r="13" fill="#98f6e2"/></svg>
+<div id="motion"><div id="sample">Mein Raum</div></div>
+<small>LIVE &nbsp; / &nbsp; HTML + SVG</small>
+</section>
+<form id="settings">
+<fieldset><legend>Typografie</legend>
+<label>Text<input id="copy" value="Mein Raum" maxlength="64"></label>
+<div class="pair"><label>Schriftart<select id="family"><option>Segoe UI</option><option>Georgia</option><option>Consolas</option><option>Arial</option><option>system-ui</option></select></label>
+<label>Farbe<input type="color" id="ink" value="#ebf8ff"></label></div>
+<label>Größe <output id="px"></output><input type="range" id="size" min="14" max="96" value="54"></label>
+<label>Zeichenabstand <output id="spacing"></output><input type="range" id="space" min="-2" max="12" value="0"></label>
+<div class="row"><label><input id="bold" type="checkbox" checked> Fett</label><label><input id="italic" type="checkbox"> Kursiv</label><label><input id="under" type="checkbox"> Unterstrichen</label></div>
+</fieldset>
+<fieldset><legend>JavaScript-Animation</legend>
+<div class="pair"><select id="effect" aria-label="Animation"><option>Umlauf</option><option>Schweben</option><option>Pulsieren</option></select>
+<select id="speed" aria-label="Tempo"><option value=".5">0,5 ×</option><option selected value="1">1 ×</option><option value="2">2 ×</option></select></div>
+<menu><li><button type="button" class="primary" id="play">Start</button></li><li><button type="reset">Zurücksetzen</button></li></menu>
+</fieldset></form></div>
+<h2 id="gallery">Elementbeispiele</h2>
+<div class="grid">
+<article><h3>Text und Struktur</h3>
+<h4>Arbeitsbereich</h4><h5>Projekte</h5><h6>Projekt 01</h6>
+<p><strong>Aktiv</strong> · <em>in Bearbeitung</em> · <mark>Fokus</mark> · <small>Hinweis</small><br>
+<b>Fett</b> · <i>Kursiv</i> · <u>Unterstrichen</u> · <s>Veraltet</s></p>
+<p><del>Gestern</del> <ins>Heute</ins> · H<sub>2</sub>O · m<sup>2</sup> · <abbr title="Extended Reality">XR</abbr></p>
+<p><dfn>Panel</dfn> bezeichnet eine Fläche. <q>Mein Raum</q> ist ein <span>Beispiel</span>.</p>
+<blockquote>Der Raum wird zur Arbeitsfläche.<br><cite>XOROS</cite></blockquote>
+<p><bdi dir="rtl">مرحبا</bdi> · <bdo dir="rtl">XOROS</bdo> · <ruby>空<rp>(</rp><rt>sora</rt><rp>)</rp></ruby> · Bildschirm<wbr>auflösung</p>
+<hr><pre><code>let width_t = 72;</code></pre>
+<p><kbd>Tab</kbd> → <samp>Fokus</samp> · <var>x</var> = <data value="72">72</data> · <time datetime="12:30">12:30</time></p>
+<math><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup></math>
+</article>
+<article><h3>Listen und Daten</h3>
+<ul><li>Fenster</li><li>Wände</li></ul><ol><li>Greifen</li><li>Verschieben</li></ol>
+<dl><dt>Einheit</dt><dd>Meter im Raum</dd></dl>
+<table><caption>Flächen im Büro</caption><colgroup><col><col></colgroup><thead><tr><th>Typ</th><th>Anzahl</th></tr></thead><tbody><tr><td>Editor</td><td>2</td></tr><tr><td>Browser</td><td>1</td></tr></tbody><tfoot><tr><th>Gesamt</th><td>3</td></tr></tfoot></table>
+<p>Last <meter min="0" max="100" value="42">42 %</meter></p>
+<p>Fortschritt <progress max="100" value="72">72 %</progress></p>
+<details><summary>Weitere Optionen</summary><p>Diese Ansicht nutzt das native HTML-Klappelement.</p></details>
+<p><button id="openDialog">Dialog öffnen</button></p>
+<dialog id="modal"><p>Ein nativer HTML-Dialog.</p><form method="dialog"><button>Schließen</button></form></dialog>
+<template id="badge"><span>◈ <slot></slot></span></template>
+<xoros-badge>Web Component mit Slot</xoros-badge>
+</article>
+<article><h3>Eingabefelder</h3>
+<form id="fields" autocomplete="off">
+<label>Raumname<input list="rooms" placeholder="Auswählen oder tippen"></label>
+<datalist id="rooms"><option value="Büro"><option value="Wohnzimmer"></datalist>
+<label>Bereich<select id="room"><button><selectedcontent></selectedcontent></button><optgroup label="Büro"><option>Schreibtisch</option><option>Wand</option></optgroup></select></label>
+<label>Notiz<textarea rows="2" placeholder="Lokaler Entwurf"></textarea></label>
+<div id="types"></div>
+<output id="feedback" aria-live="polite"></output>
+</form></article>
+<article><h3>Grafik und Einbettung</h3>
+<figure><picture><source type="image/svg+xml" srcset="tile.svg"><img src="tile.svg" width="200" height="90" usemap="#tile" alt="Zum Studio"></picture>
+<map name="tile"><area shape="default" href="#studio" alt="Studio"></map>
+<figcaption>Bild mit anklickbarer Fläche</figcaption></figure>
+<p>Canvas</p><canvas id="wave" width="480" height="144">Wellenlinie</canvas>
+<p>Iframe</p><iframe title="Lokales Dokument" sandbox srcdoc="<body style='background:#21334b;color:white;font:16px sans-serif'>Eingebettetes Dokument</body>"></iframe>
+<p>Object und Embed</p>
+<object type="image/svg+xml" data="tile.svg" aria-label="SVG als Objekt">SVG</object>
+<embed type="image/svg+xml" src="tile.svg" title="SVG als Embed">
+</article>
+<article><h3>Medien</h3>
+<p>Audio · kurzer Testimpuls</p><audio id="audio" controls></audio>
+<p>Video · animierte Welle</p>
+<video id="video" muted controls playsinline poster="tile.svg"><track kind="captions" label="Deutsch" srclang="de" default></video>
+<p><button id="record">Videobeispiel erzeugen</button></p><output id="status" aria-live="polite"></output>
+</article>
+</div>
+<aside id="index"><h2>Elementindex</h2>
+<p id="count"></p>
+<p>Ein Klick führt zum ersten Beispiel oder dessen Kontext. Die Markierung ? steht für fehlende Browserunterstützung. Strukturelemente haben teils keine eigene sichtbare Fläche.</p>
+<search><input type="search" id="filter" aria-label="Element suchen" placeholder="Element suchen, z. B. canvas"></search>
+<div id="tags"></div></aside>
+</main>
+<footer><address>XOROS · UI-Labor</address><a href="#studio">Nach oben ↑</a></footer>
+</body></html>

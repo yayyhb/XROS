@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 
-namespace xros {
+namespace xoros {
 // Coordinates in metres relative to the wall's centre. Y points up.
 struct Point {
     float x, y;

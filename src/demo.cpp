@@ -3,9 +3,9 @@
 #include <windowsx.h>
 #include <cstdio>
 #include <initializer_list>
-#include <xros/workspace.hpp>
+#include <xoros/workspace.hpp>
 
-static xros::Workspace room;
+static xoros::Workspace room;
 
 struct Wall {
     int w, h;
@@ -16,7 +16,7 @@ struct Wall {
         w = r.right; h = r.bottom;
         unit = 1 + std::fmin(w / 3.4f, h / 2.2f);
     }
-    xros::Point point(LPARAM p) const {
+    xoros::Point point(LPARAM p) const {
         return {(GET_X_LPARAM(p)-w/2)/unit, (h/2-GET_Y_LPARAM(p))/unit};
     }
 };
@@ -48,7 +48,7 @@ void paint(HWND hwnd, Wall a) {
         for(int y=a.h/2%32;y<a.h;y+=32)
             fill(dc,{x,y,x+2,y+2},RGB(38,51,70));
     auto white = RGB(235,243,255), mint = RGB(88,234,201);
-    label(dc,{0,10,a.w,70},"XROS    /    STUDIO  01",19,mint);
+    label(dc,{0,10,a.w,70},"XOROS    /    STUDIO  01",19,mint);
     SYSTEMTIME now{};
     GetLocalTime(&now);
     char clock[32];
@@ -63,7 +63,7 @@ void paint(HWND hwnd, Wall a) {
         InflateRect(&r,-2,-2);
         fill(dc,r,i?RGB(35,32,58):RGB(19,43,51));
         label(dc,{x-u,y-v,x+u,y-v/3},i?"02   /   ENTWICKLUNG":"01   /   LIVE",v/6,accent);
-        label(dc,{x-u,y-v/2,x+u,y+v},i?"< hello, XROS />":clock,i?v/4:v/2,white);
+        label(dc,{x-u,y-v/2,x+u,y+v},i?"< hello, XOROS />":clock,i?v/4:v/2,white);
     }
     label(dc,{0,a.h-65,a.w,a.h-10},"Ziehen   /   Mausrad: Fokus skalieren   /   Esc: Abbrechen   /   R: Reset",16,white);
     BitBlt(dest,0,0,a.w,a.h,dc,0,0,SRCCOPY);
@@ -107,9 +107,9 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int show) {
     wc.lpfnWndProc=handle;
     wc.hInstance=instance;
     wc.hCursor=LoadCursor(nullptr,IDC_ARROW);
-    wc.lpszClassName="XrosStudio";
+    wc.lpszClassName="XorosStudio";
     if(!RegisterClassA(&wc)) return 1;
-    auto hwnd=CreateWindowA(wc.lpszClassName,"XROS | Wand-Simulation",WS_OVERLAPPEDWINDOW,
+    auto hwnd=CreateWindowA(wc.lpszClassName,"XOROS | Wand-Simulation",WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,CW_USEDEFAULT,1050,680,nullptr,nullptr,instance,nullptr);
     if(!hwnd) return 2;
     ShowWindow(hwnd,show);

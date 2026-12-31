@@ -1,10 +1,10 @@
-#include <xros/workspace.hpp>
+#include <xoros/workspace.hpp>
 #include <cstdio>
 
 #define CHECK(expr) do { if (!(expr)) { std::printf("Failed: %s\n", #expr); return 1; } } while (false)
 
 int main() {
-    xros::Workspace w;
+    xoros::Workspace w;
     CHECK(!w.grab({0, 0}));
     CHECK(w.grab({.82f, 0}));
     CHECK(w.focused() == 1);

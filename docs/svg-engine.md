@@ -1,8 +1,35 @@
 # SVG-Engine
 
-## Technologievorschlag
+## HTML und JavaScript als Rahmen
 
-Für den ersten C++20-Prototyp verwenden wir [LunaSVG](https://github.com/sammycage/lunasvg) hinter einer kleinen Renderer-Schnittstelle. LunaSVG kann SVG aus dem Speicher laden, Elemente bearbeiten und Bitmaps erzeugen. XROS lädt das Ergebnis als Textur in die jeweilige Grafik-API. Bei reiner Kopfbewegung, Verschiebung oder Drehung verwendet die Szene dieselbe Textur für beide Augen weiter. Das SVG bestimmt die Grafik. Ein laufendes PC-Fenster liefert seinen Bildinhalt separat.
+Jede XOROS-Oberfläche besteht aus einem HTML-Dokument mit eingebetteten SVG-Elementen. Grundlage sind der [HTML Living Standard](https://html.spec.whatwg.org/multipage/custom-elements.html), modernes CSS und JavaScript als ES-Module. Neue Funktionen werden je Zielgerät auf Verfügbarkeit geprüft.
+
+- HTML strukturiert Fenster, Gruppen, Beschriftungen und Bedienelemente. CSS regelt Layout, Größen und Themes innerhalb der Fläche.
+- JavaScript verbindet die SVG-Vorlagen mit Daten und Ereignissen. Web Components kapseln wiederverwendbare Elemente. Jede Instanz erhält ihren eigenen SVG-Baum im Shadow DOM.
+- C++ verwaltet die räumliche Szene, Geräte und Eingaben. Der Host übersetzt Handtreffer auf der Fläche in lokale Zeigerkoordinaten. JavaScript meldet fachliche Aktionen an C++ zurück.
+
+Beispiel für die geplante Nutzung nach Registrierung der Komponente
+
+```html
+<xoros-volume id="speaker"></xoros-volume>
+<script type="module">
+  await customElements.whenDefined("xoros-volume");
+  const speaker = document.getElementById("speaker");
+  speaker.setParams({ volume_width_t: 72, fill_color_t: "#58EAC9" });
+</script>
+```
+
+Die Feldnamen bleiben in JavaScript und C++ identisch. Für einen von C++ verwalteten Wert sendet die Oberfläche einen Änderungswunsch. C++ meldet den bestätigten Zustand mit Instanz-ID und Änderungsnummer zurück. Rein visuelle Effekte wie das Hervorheben eines Griffs bleiben lokal.
+
+## Renderpfade
+
+**Standardpfad im Web.** Beim Einfügen einer Komponente lädt XOROS die Vorlage in einen gemeinsamen Cache und erstellt eine Instanz als Inline-SVG. JavaScript aktualisiert die gebundenen Attribute und Textknoten über die [SVG-DOM-APIs](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/Scripting). Der Browser zeichnet die gesamte HTML-Fläche. Eine zusätzliche Rasterisierung jedes Elements mit LunaSVG entfällt. Für Windows ist [WebView2 mit Visual Hosting](https://learn.microsoft.com/microsoft-edge/webview2/concepts/windowed-vs-visual-hosting) ein Testkandidat. Die Übergabe der gerenderten Fläche an den XR-Renderer und ihre Latenz müssen separat erprobt werden.
+
+**Cache im Web.** Beim Verbinden erhöht die Komponente die Nutzerzahl ihrer Vorlage. Beim Entfernen löst sie ihre Ereignisbindungen, beendet ausstehende Aktualisierungen und gibt ihre Referenz frei. Beim letzten Nutzer löscht XOROS den Vorlageneintrag. Browserinterne Ressourcen und GPU-Speicher verwaltet die Web-Engine selbst. Der unten beschriebene Texturcache gilt nur für den nativen Renderpfad.
+
+**Optionaler nativer Renderpfad**
+
+Für einzelne native Grafiken außerhalb der HTML-Oberfläche kommt [LunaSVG](https://github.com/sammycage/lunasvg) infrage. LunaSVG kann SVG aus dem Speicher laden, Elemente bearbeiten und Bitmaps erzeugen. XOROS lädt das Ergebnis als Textur in die jeweilige Grafik-API. Bei reiner Kopfbewegung, Verschiebung oder Drehung verwendet die Szene dieselbe Textur für beide Augen weiter. Ein laufendes PC-Fenster liefert seinen Bildinhalt separat.
 
 Vor der Festlegung echte Assets auf korrekte Darstellung von Schriften, Verläufen, Masken und verwendeten Filtern prüfen. [resvg](https://github.com/linebender/resvg) mit C-API ist ein Vergleichskandidat für statische SVGs. Für die Auswahl zählen Bildtreue, Rasterzeit und Speicherverbrauch auf PC und Standalone-Gerät.
 
@@ -27,7 +54,26 @@ VolumeParams speaker{72.0f, "#58EAC9"};
 
 Beim Import die Vorlage einmal in feste Abschnitte und Variablen zerlegen. Namen, Typen und Wertebereiche vor dem Rendern prüfen. Fehlende Werte, Namenskollisionen nach der Umwandlung und unvollständige Platzhalter mit Datei und Fundstelle melden. Zahlen unabhängig von der Systemsprache mit Dezimalpunkt ausgeben. Texte und Attributwerte XML-gerecht maskieren. Keine ungeprüften XML-Fragmente einsetzen. Erst das aufgelöste SVG an LunaSVG übergeben.
 
-## Lebensdauer des Cache
+## Variablen zur Laufzeit
+
+Jede Instanz besitzt eigene, zur Laufzeit veränderbare Parameter. Ein Wertwechsel erfordert weder eine Änderung der SVG-Datei noch einen Neustart oder eine Neukompilierung. Der Generator legt Feldnamen und Typen fest. Die Anwendung liefert die aktuellen Werte, etwa aus Gesten, Sensoren oder dem Anwendungszustand.
+
+Beispiel für die geplante C++-Schnittstelle
+
+```cpp
+auto left = scene.addVolume({72.0f, "#58EAC9"});
+auto right = scene.addVolume({72.0f, "#58EAC9"});
+auto next = left.params();
+next.volume_width_t = 40.0f;
+next.fill_color_t = "#FFB454";
+left.setParams(next);
+```
+
+Die Engine prüft alle übergebenen Werte gemeinsam. Bei einem Fehler meldet sie das betroffene Feld und behält den letzten gültigen Zustand. Bei Erfolg aktualisiert sie alle Vorkommen der geänderten Platzhalter gemeinsam. Rechts bleiben Breite und Farbe unverändert.
+
+Mehrere Änderungen vor dem nächsten Renderdurchlauf werden zusammengefasst. Bis die neue Textur bereitsteht, bleibt die bisherige sichtbar. Beim Wechsel wird die alte Referenz freigegeben. Eine fortlaufende Änderungsnummer je Instanz verhindert, dass ein verspätetes Ergebnis einen neueren Wert überschreibt. Das Entfernen der Instanz verwirft auch ausstehende Änderungen.
+
+## Lebensdauer des nativen Cache
 
 Ein Element ist eine in die Szene eingefügte SVG-Instanz. Eine Quelldatei kann in vielen Instanzen vorkommen. Für die erste Version gilt eine ausgeblendete, weiterhin eingebundene Instanz als aktiv.
 
@@ -52,4 +98,4 @@ Ein zentraler C++-Cache verwaltet beide Tabellen mit `std::unordered_map`. Jede 
 | Ersten entfernen | 1 | 1 |
 | Zweiten entfernen | 0 | 0 |
 
-Zusätzlich prüfen, dass ein entfernter Eintrag nach Abschluss eines verspäteten Renderauftrags gelöscht bleibt. Für statische SVGs denselben Test ohne Parameterwechsel durchführen.
+Die Tabelle beschreibt den Zustand nach dem jeweiligen Texturwechsel. Zusätzlich prüfen, dass bei schnellen Änderungen von 40 auf 41 ein verspätetes Ergebnis für 40 den Wert 41 nicht ersetzt. Ein ungültiger Wert von 101 zusammen mit einer gültigen neuen Farbe muss beide bisherigen Werte unverändert lassen. Ein entfernter Eintrag muss nach Abschluss eines verspäteten Renderauftrags gelöscht bleiben. Für statische SVGs denselben Test ohne Parameterwechsel durchführen.
