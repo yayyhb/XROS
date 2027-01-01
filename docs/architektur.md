@@ -13,7 +13,15 @@ Der erste Versuch nutzt einen Windows-PC als Quelle und führt Lumen auf demselb
 | Quellenadapter | Freigegebene Fenster als Bild liefern, verfügbare Steuerfunktionen melden | Aufnahme, Eingabe, Audio und Pause sind getrennte Fähigkeiten |
 | Darstellung | Bilder auf Flächen zeichnen, Rahmen und Status anzeigen | Aktualisiert Kopfbewegungen unabhängig von neuen Fensterbildern |
 
-**Erste technische Kandidaten** sind OpenXR für die XR-Sitzung und [Windows.Graphics.Capture](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture) für einzeln ausgewählte Fenster. Die Aufnahme-API liefert Bilder. Die Bedienung fremder Anwendungen erfordert einen gesonderten Eingabepfad. Die Engine bleibt bis zum Gerätetest offen.
+**Windows-Prototyp** mit OpenXR für die XR-Sitzung und [Windows.Graphics.Capture](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture) für einzeln ausgewählte Fenster. Die Bedienung fremder Anwendungen erfordert einen gesonderten Eingabepfad.
+
+### Fensterquellen in Phase 8
+
+Die [Fensterliste](../src/window_list.hpp) entsteht erst beim Öffnen der Auswahl. Die lokale WebView erhält Titel und Prozessnummer zur Unterscheidung. Sie meldet die gewählte Fläche, die Listenversion und den Eintragsindex zurück. Der Host überprüft Sichtbarkeit, Prozess, Thread und Titel erneut. Die Freigabe endet spätestens beim Schließen der Vorschau. Die gespeicherte Anordnung enthält keine Freigaben.
+
+Der [Quellenadapter](../src/capture.cpp) verwendet pro Fenster einen eigenen Framepool mit zwei BGRA-Puffern. Der Host fragt ungefähr alle 33 ms nach dem neuesten vollständigen Bild. Bei einer Größenänderung wird der Pool neu angelegt. Die GPU kopiert das Fensterbild in eine wiederverwendbare Textur. Monitor und beide Augen lesen dieselbe Textur. Der OpenXR-Bildtakt bleibt unabhängig von der Ankunft neuer Fensterbilder. Der normale Darstellungsweg liest keine Fensterpixel über die CPU zurück.
+
+Bei Minimierung entfernt Lumen die sichtbare Textur. Wenn eine Quelle geschlossen oder die Freigabe widerrufen wird, gibt der Adapter die Sitzung und ihre Puffer frei. Das bisherige SVG übernimmt wieder die Fläche. Andere Quellen bleiben unabhängig. Die WebView erhält Statusmeldungen, die Livebilder bleiben im nativen Renderer.
 
 ## Geräte nach Fähigkeiten auswählen
 

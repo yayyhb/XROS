@@ -9,6 +9,7 @@
 #include <wrl/client.h>
 #include <wincrypt.h>
 #include <array>
+#include <algorithm>
 #include <vector>
 #include <memory>
 #include <cstring>
@@ -57,6 +58,17 @@ float4 panelColor(Vertex v) {
         if(edge.y<=.16 && abs(edge.x*1.777778+edge.y-.18)<.014) return accent;
         if(abs(uv.y-.5)<=.12 && abs(edge.x-.05)<.009) return accent;
     }
+    if(outputFlags.z!=0) {
+        float4 matte=float4(.035,.055,.085,1);
+        if(outputFlags.z<0) return matte;
+        // Fit inside the frame, preserving window aspect and all four edges.
+        float2 extent=float2(.97525,.956);
+        float ratio=outputFlags.z/(1.777778*extent.x/extent.y);
+        extent*=float2(min(1,ratio),min(1,1/ratio));
+        float2 coord=(uv-.5)/extent+.5;
+        if(any(coord<0) || any(coord>1)) return matte;
+        return float4(image.SampleLevel(linearClamp,coord,0).rgb,1);
+    }
     if(uv.y<.19) return float4(.14,.21,.30,1);
     float2 bar=(uv-float2(.06,.384))/float2(.88,.232);
     if(all(bar>=0) && all(bar<=1)) return image.SampleLevel(linearClamp,bar,0);
@@ -100,6 +112,11 @@ struct Renderer {
     ComPtr<ID3D11Texture2D> back;
     ComPtr<ID3D11RenderTargetView> target;
     std::array<std::shared_ptr<Image>,3> slots;
+    WindowCapture sources[2];
+    bool enlarged=false;
+    UINT displayWidth=width,displayHeight=height;
+    bool capturing() const { return sources[0].active() || sources[1].active(); }
+    bool visible(int i) const { return sources[i].active() || bool(slots[i+1]); }
     std::unique_ptr<StereoSession> xr;
     HRESULT init(D3D_DRIVER_TYPE type,IDXGIAdapter* preferred) {
         DXGI_SWAP_CHAIN_DESC desc{};
@@ -113,7 +130,7 @@ struct Renderer {
         desc.Windowed=TRUE;
         desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         warp=type==D3D_DRIVER_TYPE_WARP;
-        HRESULT hr=D3D11CreateDeviceAndSwapChain(preferred,preferred?D3D_DRIVER_TYPE_UNKNOWN:type,nullptr,0,nullptr,0,
+        HRESULT hr=D3D11CreateDeviceAndSwapChain(preferred,preferred?D3D_DRIVER_TYPE_UNKNOWN:type,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,
             D3D11_SDK_VERSION,&desc,&chain,&device,nullptr,&context);
         if(FAILED(hr)) return hr;
         ComPtr<IDXGIDevice> dx;
@@ -124,10 +141,6 @@ struct Renderer {
             if(SUCCEEDED(base->GetParent(IID_PPV_ARGS(&factory))))
                 factory->MakeWindowAssociation(hwnd,DXGI_MWA_NO_ALT_ENTER);
         }
-        hr=chain->GetBuffer(0,IID_PPV_ARGS(&back));
-        if(FAILED(hr)) return hr;
-        hr=device->CreateRenderTargetView(back.Get(),nullptr,&target);
-        if(FAILED(hr)) return hr;
         ComPtr<ID3DBlob> vs,ps;
         hr=D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"vs","vs_4_0",0,0,&vs,nullptr);
         if(FAILED(hr)) return hr;
@@ -157,8 +170,15 @@ struct Renderer {
         cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         hr=device->CreateBuffer(&cb,nullptr,&layout);
         if(FAILED(hr)) return hr;
+        return createTargets();
+    }
+    HRESULT createTargets() {
+        HRESULT hr=chain->GetBuffer(0,IID_PPV_ARGS(&back));
+        if(FAILED(hr)) return hr;
+        hr=device->CreateRenderTargetView(back.Get(),nullptr,&target);
+        if(FAILED(hr)) return hr;
         D3D11_TEXTURE2D_DESC z{};
-        z.Width=width;z.Height=height;
+        z.Width=displayWidth;z.Height=displayHeight;
         z.ArraySize=z.MipLevels=z.SampleDesc.Count=1;
         z.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;
         z.BindFlags=D3D11_BIND_DEPTH_STENCIL;
@@ -167,10 +187,30 @@ struct Renderer {
         if(FAILED(hr)) return hr;
         return device->CreateDepthStencilView(texture.Get(),nullptr,&depth);
     }
+    HRESULT fitPreview() {
+        if(enlarged==capturing()) return S_OK;
+        enlarged=capturing();
+        RECT area{};
+        SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
+        const auto half=std::clamp<LONG>(std::min((area.right-area.left-80)/2,area.bottom-area.top-120),180,540);
+        displayWidth=enlarged?2*half:width;
+        displayHeight=enlarged?half:height;
+        target.Reset();
+        back.Reset();
+        depth.Reset();
+        HRESULT hr=chain->ResizeBuffers(0,displayWidth,displayHeight,DXGI_FORMAT_UNKNOWN,0);
+        if(FAILED(hr) || FAILED(hr=createTargets())) return hr;
+        RECT rect{0,0,LONG(displayWidth),LONG(displayHeight)};
+        AdjustWindowRect(&rect,DWORD(GetWindowLongPtrW(hwnd,GWL_STYLE)),FALSE);
+        SetWindowTextW(hwnd,enlarged?L"Lumen | Live  -  Esc beendet Vorschau und Freigaben":L"Lumen | Direct3D 11");
+        SetWindowPos(hwnd,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
+                     SWP_NOZORDER|SWP_NOMOVE|SWP_NOACTIVATE);
+        return S_OK;
+    }
     static void input(void* renderer,const xoros::HandFrame& frame) {
         auto& r=*static_cast<Renderer*>(renderer);
         r.sampled=true;
-        const unsigned visible=(r.slots[1]?1u:0u)|(r.slots[2]?2u:0u);
+        const unsigned visible=(r.visible(0)?1u:0u)|(r.visible(1)?2u:0u);
         r.committed=r.gestures.update(r.workspace,frame,visible);
     }
     static void drawEye(void* renderer,const xoros::Eye& eye,ID3D11RenderTargetView* color,
@@ -192,13 +232,16 @@ struct Renderer {
         context->PSSetConstantBuffers(0,1,layout.GetAddressOf());
         context->PSSetSamplers(0,1,sampler.GetAddressOf());
         for(int i:{workspace.focused(),1-workspace.focused()}) {
-            if(!slots[i+1]) continue;
+            if(!visible(i)) continue;
+            auto& source=sources[i];
+            auto* resource=source.active()?source.image():slots[i+1]->resource.Get();
             const bool showHands=eye && sampled;
             const auto pose=showHands?gestures.view(workspace,i):workspace.view(i);
             Layout data{};
             for(int j=0;j<4;++j)
                 data.corners[j]=eye?eye->project(pose.worldCorner(j)):pose.corner(j,workspace.camera());
             data.outputFlags[0]=srgb?1.f:0.f;
+            if(source.active()) data.outputFlags[2]=resource?source.aspect():-1.f;
             if(showHands && (gestures.hovered(i) || gestures.grabbed()==i)) {
                 data.outputFlags[1]=1;
                 for(int hand=0;hand<2;++hand) {
@@ -219,7 +262,7 @@ struct Renderer {
                 data.accent[0]=data.accent[1]=data.accent[2]=1;
             }
             context->UpdateSubresource(layout.Get(),0,nullptr,&data,0,0);
-            context->PSSetShaderResources(0,1,slots[i+1]->resource.GetAddressOf());
+            context->PSSetShaderResources(0,1,&resource);
             context->Draw(4,0);
         }
         ID3D11ShaderResourceView* empty=nullptr;
@@ -244,6 +287,10 @@ struct Renderer {
     void draw() {
         const float bg[]={11/255.f,17/255.f,28/255.f,1.f};
         context->ClearRenderTargetView(target.Get(),bg);
+        if(enlarged) {
+            drawPanels({0,0,float(displayWidth),float(displayHeight),0,1},target.Get(),depth.Get());
+            return;
+        }
         for(unsigned i=0;i<slots.size();++i) if(slots[i]) {
             if(spatial && i>0) continue;
             if(i==0 && offset>0) {drawSign();continue;}
@@ -253,6 +300,7 @@ struct Renderer {
         if(spatial) drawPanels({22,222,320,160,0,1},target.Get(),depth.Get());
     }
     HRESULT present() {
+        if(auto hr=fitPreview();FAILED(hr)) return hr;
         const double elapsed=std::chrono::duration<double,std::milli>(Clock::now()-started).count();
         offset=float(2.5*(1-std::cos((phase+elapsed*rate/100.)*6.283185307179586/3200.)));
         draw();
@@ -267,7 +315,7 @@ LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
            FAILED(renderer->present())) PostMessageW(renderer->owner,previewClosed,0,0);
         return 0;
     }
-    if(msg==WM_CLOSE) {
+    if(msg==WM_CLOSE || (msg==WM_KEYDOWN && wp==VK_ESCAPE)) {
         if(renderer) PostMessageW(renderer->owner,previewClosed,0,0);
         return 0;
     }
@@ -283,6 +331,35 @@ LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 }
 
 bool Preview::active() const { return bool(renderer); }
+bool Preview::capturing() const { return active() && renderer->capturing(); }
+SourceState Preview::sourceState(unsigned index) const {
+    return active() && index<2?renderer->sources[index].state():SourceState::svg;
+}
+HRESULT Preview::share(unsigned index,HWND source) {
+    if(index>=2 || !active() || !renderer->spatial) return E_INVALIDARG;
+    auto& r=*renderer;
+    r.gestures.cancel();
+    if(source) r.sources[index].start(source,r.device.Get());
+    else r.sources[index].stop();
+    // Capture errors are isolated to the slot and reported through sourceState.
+    return r.present();
+}
+HRESULT Preview::pollSources(bool& changed) {
+    changed=false;
+    if(!capturing()) return S_OK;
+    auto& r=*renderer;
+    bool redraw=false;
+    for(int i=0;i<2;++i) {
+        auto& source=r.sources[i];
+        const auto before=source.state();
+        redraw|=source.poll(r.context.Get());
+        if(before!=source.state()) {
+            changed=true;
+            if(!source.active() && r.gestures.grabbed()==i) r.gestures.cancel();
+        }
+    }
+    return redraw?r.present():S_OK;
+}
 bool Preview::hasXR() const { return active() && renderer->xr; }
 bool Preview::renderingXR() const { return hasXR() && renderer->xr->rendering(); }
 int Preview::handCount() const { return hasXR()?renderer->xr->handCount():0; }
@@ -330,7 +407,10 @@ const wchar_t* Preview::tickXR(xoros::Workspace& room,bool& changed) {
 }
 HRESULT Preview::layout(bool spatial,const xoros::Workspace& workspace) {
     if(!active()) return S_OK;
-    if(!spatial) stopXR();
+    if(!spatial) {
+        stopXR();
+        for(auto& source:renderer->sources) source.stop();
+    }
     renderer->gestures.cancel();
     renderer->workspace=workspace;
     renderer->spatial=spatial;
@@ -345,7 +425,7 @@ HRESULT Preview::open(HWND owner,bool hidden,bool software,IDXGIAdapter* adapter
     cls.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
     if(!RegisterClassW(&cls) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)
         return HRESULT_FROM_WIN32(GetLastError());
-    const DWORD style=WS_CAPTION|WS_SYSMENU;
+    const DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
     RECT rect{0,0,width,height},parent{};
     AdjustWindowRect(&rect,style,FALSE);
     GetWindowRect(owner,&parent);
@@ -526,6 +606,17 @@ bool Preview::verifyPixels(bool stereo) const {
     D3D11_MAPPED_SUBRESOURCE map{};
     if(FAILED(r.context->Map(staging.Get(),0,D3D11_MAP_READ,0,&map))) return false;
     bool ok=true;
+    if(r.enlarged) {
+        // The capture integration test feeds red on the left and blue on
+        // the right. Sample their projected centres and the gap in between.
+        const auto row=static_cast<const BYTE*>(map.pData)+(desc.Height/2)*map.RowPitch;
+        const auto left=row+4*(3*desc.Width/10),right=row+4*(7*desc.Width/10);
+        const auto gap=row+4*(desc.Width/2);
+        ok=left[0]>200 && left[2]<40 && right[0]<40 && right[2]>200 &&
+           gap[0]<40 && gap[2]<40;
+        r.context->Unmap(staging.Get(),0);
+        return ok;
+    }
     // Test pose: both panels centred, front bar 40%, rear bar 20%.
     // The sample at u=0.32 is filled only on the front panel.
     if(r.spatial) {

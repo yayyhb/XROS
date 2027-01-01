@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <string_view>
 #include <xoros/workspace.hpp>
+#include "capture.hpp"
 struct IDXGIAdapter;
 
 namespace lumen {
@@ -20,6 +21,10 @@ public:
     bool renderingXR() const;
     int handCount() const;
     const wchar_t* tickXR(xoros::Workspace& room,bool& changed);
+    HRESULT share(unsigned index,HWND source);
+    HRESULT pollSources(bool& changed);
+    SourceState sourceState(unsigned index) const;
+    bool capturing() const;
     void close();
     bool active() const;
     HRESULT update(unsigned slot, std::wstring_view base64, const BYTE* shared=nullptr);

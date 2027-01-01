@@ -92,6 +92,19 @@ xoros-sign{display:block}
 #roomTools{background:var(--panel);padding:16px 20px;margin-bottom:12px;border:1px solid var(--line);border-radius:16px}
 #roomTools small{color:#acbdd2}
 #roomReadout{margin-right:auto}
+#sources{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.sourcePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:6px}
+.sourcePair .row{padding:9px 12px;border-radius:12px;background:#0d1523;gap:10px}
+.sourcePair output{flex:1;min-width:80px;overflow-wrap:anywhere}
+.sourcePair [data-active] lumen-button{--ink:#ffb454}
+#sourcePicker{width:min(590px,94vw);padding:24px;color:inherit}
+#sourcePicker p{font-size:14px;color:#cad6e5}
+#sourcePicker select{height:220px;padding:5px;font-size:14px}
+#sourcePicker option{padding:6px 9px;border-radius:6px}
+#sourcePicker option:checked{background:#75f4d0;color:#0b111c}
+#sourcePicker .row{justify-content:flex-end;margin-top:18px}
+#reloadSources{margin-right:auto}
+@media(max-width:820px){.sourcePair{grid-template-columns:1fr}}
 #xrStatus:not([hidden]){display:block;color:var(--accent);margin-top:10px;font-size:14px}
 #poseFields:not([hidden]),#cameraFields:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 18px;margin:12px 0}
 #cameraHelp,#layoutNote{font-size:14px;color:#acbdd2}

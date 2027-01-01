@@ -9,6 +9,7 @@
 <style>html{color-scheme:dark}</style>
 <script defer src="components.js"></script>
 <script defer src="spatial.js"></script>
+<script defer src="sources.js"></script>
 <script defer src="studio.js"></script>
 <script defer src="volume.generated.js"></script>
 <script defer src="sign.generated.js"></script>
@@ -122,6 +123,24 @@
 <lumen-button id="roomXR" hidden>XR starten</lumen-button>
 </div>
 <output id="xrStatus" aria-live="polite" hidden></output>
+<div id="sources" hidden>
+<div class="sourcePair">
+<div class="row"><strong>Links</strong><output aria-live="polite">SVG</output><lumen-button>Fenster wählen</lumen-button></div>
+<div class="row"><strong>Rechts</strong><output aria-live="polite">SVG</output><lumen-button>Fenster wählen</lumen-button></div>
+</div>
+<small>Das Livebild erscheint in Direct3D und in der Brille. Die Bedienelemente hier steuern weiterhin die SVGs.</small>
+<dialog id="sourcePicker" aria-labelledby="pickerHeading">
+<h3 id="pickerHeading">Fenster freigeben</h3>
+<p>Nur das ausgewählte Fenster wird lokal angezeigt. Ton und Eingaben bleiben bei der Anwendung.</p>
+<select size="7" aria-label="Geöffnete Fenster"></select>
+<p id="noSources" hidden>Kein verfügbares Fenster. Öffne eine Anwendung oder stelle ein minimiertes Fenster wieder her.</p>
+<div class="row">
+<lumen-button id="reloadSources">Aktualisieren</lumen-button>
+<lumen-button id="dismissSources">Abbrechen</lumen-button>
+<lumen-button id="shareSource" primary disabled>Freigeben</lumen-button>
+</div>
+</dialog>
+</div>
 <div id="poseFields">
 <lumen-slider label="Horizontal" min="-1200" max="1200" unit="mm"></lumen-slider>
 <lumen-slider label="Höhe" min="-600" max="600" unit="mm"></lumen-slider>

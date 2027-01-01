@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include <windows.h>
+#include <roapi.h>
 #include <shlwapi.h>
 #include <psapi.h>
 #include <WebView2.h>
@@ -9,6 +10,7 @@
 #include <sstream>
 #include "volume.hpp"
 #include "preview.hpp"
+#include "window_list.hpp"
 
 namespace {
 HWND window;
@@ -21,6 +23,8 @@ bool spatial=false;
 std::wstring page;
 bool testing;
 lumen::Preview preview;
+lumen::WindowList picker;
+constexpr UINT_PTR captureTimer=43;
 bool verifiedHardware=false, verifiedSoftware=false;
 int result = 1;
 
@@ -60,6 +64,8 @@ bool localPage(LPCWSTR url) {
 }
 
 void closePreview() {
+    KillTimer(window,captureTimer);
+    picker.clear();
     preview.close();
     if(transfer) {
         transfer->Close();
@@ -108,6 +114,25 @@ HRESULT reportXR(ICoreWebView2* sender,const wchar_t* state) {
     wchar_t response[128];
     swprintf(response,128,L"{\"type\":\"xr\",\"active\":%d,\"hands\":%d,\"state\":\"%ls\"}",
              int(preview.hasXR()),preview.handCount(),state);
+    return sender->PostWebMessageAsJson(response);
+}
+
+HRESULT reportSources(ICoreWebView2* sender,int stale=-1) {
+    const auto name=[&](int i) {
+        using enum lumen::SourceState;
+        if(i==stale) return L"changed";
+        switch(preview.sourceState(i)) {
+        case svg: return L"svg";
+        case waiting: return L"waiting";
+        case live: return L"live";
+        case minimized: return L"minimized";
+        case closed: return L"closed";
+        case unavailable: return L"unavailable";
+        default: return L"error";
+        }
+    };
+    wchar_t response[128];
+    swprintf(response,128,L"{\"type\":\"sources\",\"states\":[\"%ls\",\"%ls\"]}",name(0),name(1));
     return sender->PostWebMessageAsJson(response);
 }
 
@@ -194,6 +219,38 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
         if(preview.active()) reportGraphics(sender);
         return reportMemory(sender);
     }
+    if(command==L"source:cancel") {
+        picker.clear();
+        return S_OK;
+    }
+    if(spatial && command.starts_with(L"source:") && command.size()<64) {
+        std::wistringstream input(command);
+        std::wstring action;
+        int index;
+        wchar_t extra;
+        if(!(input>>action>>index) || (index!=0 && index!=1)) return S_OK;
+        if(action==L"source:list" && !(input>>extra))
+            return sender->PostWebMessageAsJson(picker.list(index,!testing).c_str());
+        HRESULT hr=S_OK;
+        if(action==L"source:stop" && !(input>>extra)) {
+            if(preview.active()) hr=preview.share(index,nullptr);
+        } else if(action==L"source:start") {
+            unsigned generation,choice;
+            if(!(input>>generation>>choice) || (input>>extra)) return S_OK;
+            HWND source=picker.take(index,generation,choice);
+            if(!source || testing) return reportSources(sender,index);
+            if(!preview.active()) {
+                hr=preview.open(window,false,false);
+                if(SUCCEEDED(hr)) hr=preview.layout(true,workspace);
+                if(SUCCEEDED(hr)) reportGraphics(sender);
+            }
+            if(SUCCEEDED(hr)) hr=preview.share(index,source);
+            if(SUCCEEDED(hr) && preview.capturing() && !SetTimer(window,captureTimer,33,nullptr)) hr=E_FAIL;
+        } else return S_OK;
+        if(!preview.capturing()) KillTimer(window,captureTimer);
+        if(FAILED(hr)) {closePreview();return reportGraphics(sender,hr);}
+        return reportSources(sender);
+    }
     if(command==L"gpu:open" || (testing && command==L"gpu:warp")) {
         HRESULT hr=preview.open(window,testing,command==L"gpu:warp");
         if(SUCCEEDED(hr)) hr=preview.layout(spatial,workspace);
@@ -216,6 +273,8 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
         if(command==L"room:on") spatial=true;
         if(command==L"room:off") {
             spatial=false;
+            picker.clear();
+            KillTimer(window,captureTimer);
             preview.stopXR();
             reportXR(sender,L"idle");
         }
@@ -356,7 +415,17 @@ LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_SIZE: resize(); break;
     case WM_MOVE: if(controller) controller->NotifyParentWindowPositionChanged(); break;
     case WM_SETFOCUS: if(controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); break;
-    case WM_TIMER: if(testing && wp==42) {result=2;DestroyWindow(hwnd);} break;
+    case WM_TIMER:
+        if(testing && wp==42) {result=2;DestroyWindow(hwnd);return 0;}
+        if(wp==captureTimer && view) {
+            bool changed=false;
+            const auto hr=preview.pollSources(changed);
+            if(FAILED(hr)) {closePreview();reportGraphics(view,hr);}
+            else if(changed) reportSources(view);
+            if(!preview.capturing()) KillTimer(window,captureTimer);
+            return 0;
+        }
+        break;
     case WM_DESTROY:
         closePreview();
         if(controller) controller->Close();
@@ -388,7 +457,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int show) {
     }
     page=uri;
     if(testing) page+=L"?selftest=1";
-    if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED))) return 5;
+    if(FAILED(RoInitialize(RO_INIT_SINGLETHREADED))) return 5;
     WNDCLASSW wc{};
     wc.hInstance=instance;wc.lpfnWndProc=events;wc.lpszClassName=L"XorosWebHost";
     wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
@@ -419,6 +488,6 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int show) {
         if(const auto state=preview.tickXR(workspace,changed);state && view) reportXR(view,state);
         if(changed && view) reportRoom(view);
     }
-    CoUninitialize();
+    RoUninitialize();
     return testing ? result : 0;
 }

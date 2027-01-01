@@ -215,6 +215,21 @@ function connectPreview(cache) {
       });
       check((await room(()=>modeButton.click())).active);
       check((await waitFor(()=>send('gpu:stereo'),data=>data?.type==='pixels')).ok);
+      // Test mode enumerates no real windows. Exercise both pickers, a stale
+      // selection and the return to SVG without capturing any desktop data.
+      const index=mode==='open'?0:1;
+      const source=document.querySelectorAll('.sourcePair lumen-button')[index];
+      const dialog=document.getElementById('sourcePicker');
+      const choices=await waitFor(()=>source.click(),data=>data?.type==='windows');
+      check(choices.index===index && !choices.titles.length && dialog.open);
+      check(document.getElementById('shareSource').disabled);
+      document.getElementById('dismissSources').click();
+      check(!dialog.open);
+      const stale=await waitFor(()=>send('source:start '+index+' '+choices.generation+' 0'),
+        data=>data?.type==='sources');
+      check(stale.states[index]==='changed' && stale.states[1-index]==='svg');
+      const restoredSources=await waitFor(()=>send('source:stop '+index),data=>data?.type==='sources');
+      check(restoredSources.states.every(state=>state==='svg'));
       if(mode==='open') {
         const xr=document.getElementById('roomXR');
         const result=await waitFor(()=>xr.click(),data=>data?.type==='xr');

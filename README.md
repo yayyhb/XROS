@@ -13,6 +13,19 @@ Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. 
 3. **Den Raum frei gestalten.** Jede Fläche lässt sich frei positionieren, drehen, skalieren und bei Bedarf an einer Wand ausrichten. Automatische Anordnung bleibt optional.
 4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus Lumen zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
 
+## Phase 8 · Windows-Fenster als Livebild
+
+1. [Lumen starten](build/xoros.exe) und **Komponenten → Raumansicht** wählen. Für die Brille am besten zuerst **XR starten** wählen, damit Lumen die passende Grafikkarte verwenden kann.
+2. Unter **Links** oder **Rechts** auf **Fenster wählen** klicken. Ein geöffnetes, nicht minimiertes Anwendungsfenster markieren und **Freigeben** wählen. Wenn sich der Titel seit der Auswahl geändert hat, die Liste neu öffnen.
+3. Die größere Direct3D-Vorschau zeigt das Fenster auf der gewählten Fläche. Bei aktiver XR-Sitzung erscheint es auch in der Brille. Den Vorgang für die andere Fläche wiederholen. Die Vorschau lässt sich verschieben und minimieren, um die Steuerung im Hauptfenster zu erreichen.
+4. Die Flächen mit den Raumreglern oder Handgesten anordnen. **Freigabe beenden** stellt auf dieser Fläche das SVG wieder her. Die andere Quelle läuft weiter. Escape im Direct3D-Fenster, das Schließen der Vorschau und das Verlassen der Raumansicht beenden beide Freigaben. **XR beenden** allein lässt die Monitorvorschau und ihre Freigaben weiterlaufen.
+
+Die Aufnahme verwendet [Windows Graphics Capture für einzelne Fenster](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) ab Windows 10 Version 1903. Die Anwendung muss eine Aufnahme zulassen. Geschützte Inhalte können schwarz bleiben. Minimierte Quellfenster werden ausgeblendet. Die Darstellung erhält das Seitenverhältnis. Bei abweichenden Formaten bleiben dunkle Ränder.
+
+Lumen überträgt das Bild lokal an Direct3D. Die HTML-Ansicht zeigt den Freigabestatus und behält die SVG-Regler. Fensterbilder und Freigaben werden nicht im gespeicherten Layout abgelegt. Tastatur, Maus und Audio bleiben bei den Anwendungen. Eine Weiterleitung von Klicks oder Tastendrücken aus XR ist noch offen.
+
+**Integrationstest unter Windows** mit `build\capture-test.exe` nach dem Build. Der Test erzeugt zwei eigene Farbfenster und prüft die Pixel auf beiden Direct3D-Flächen, Liveänderungen, Größenwechsel, Minimieren, Wiederherstellen, getrenntes Beenden und das Schließen einer Quelle. Der Test erfordert eine interaktive Windows-Sitzung und läuft separat. Der normale WebView2-Selbsttest verwendet eine leere Fensterauswahl.
+
 ## Phase 7 · Handgesten
 
 Im [Windows-Host](build/xoros.exe) **Komponenten → Raumansicht → XR starten** wählen. Lumen prüft beim Sitzungsstart, ob die Brille über `XR_EXT_hand_tracking` eine oder beide Hände unterstützt. Ohne diese Funktion bleiben die Monitorsteuerung und die Stereoausgabe nutzbar.
@@ -34,9 +47,9 @@ Die [Gestentests](tests/gestures.cpp) prüfen unter anderem verdeckte Flächen, 
 
 Im [Windows-Host](build/xoros.exe) **Komponenten → Raumansicht → XR starten** wählen. Lumen fragt beim Start die aktive OpenXR-Laufzeit nach einer Brille und der benötigten Grafikkarte. Die Direct3D-Vorschau öffnet sich mit. Fehlt die Laufzeit oder die Brille, erscheint eine Meldung und die Monitoransicht bleibt bedienbar. Bei einem Grafikkartenkonflikt zuerst die Direct3D-Vorschau schließen und dann direkt „XR starten“ wählen.
 
-Die Brille zeigt die zwei räumlichen Flächen mit ihren aktuellen SVG-Balken. Die HTML-Bedienung bleibt am PC. Position, Drehung, Größe und SVG-Änderungen werden für beide Augen übernommen. Für die Brille gelten die gemeldeten Augenpositionen und Sichtfelder im lokalen OpenXR-Bezugsraum. Die Kameraregler wirken nur am Monitor. Ein gültiges Bild erfordert Position und Orientierung für beide Augen. **XR beenden** lässt die Monitorvorschau offen. Das Schließen der Vorschau oder Verlassen der Raumansicht beendet auch die XR-Sitzung.
+Die Brille zeigt die zwei räumlichen Flächen mit ihren aktuellen SVG-Balken oder freigegebenen Fenstern. Die HTML-Bedienung bleibt am PC. Position, Drehung, Größe und Bildänderungen werden für beide Augen übernommen. Für die Brille gelten die gemeldeten Augenpositionen und Sichtfelder im lokalen OpenXR-Bezugsraum. Die Kameraregler wirken nur am Monitor. Ein gültiges Bild erfordert Position und Orientierung für beide Augen. **XR beenden** lässt die Monitorvorschau offen. Das Schließen der Vorschau oder Verlassen der Raumansicht beendet auch die XR-Sitzung.
 
-Voraussetzungen für die Brille sind eine aktive OpenXR-Laufzeit mit Direct3D 11, zwei primäre Stereoansichten und ein kompatibles RGBA8- oder BGRA8-Format. Die Monitoransicht funktioniert auch ohne installierte XR-Laufzeit. Die Aufnahme von PC-Fenstern und eine automatische Erkennung realer Wände stehen noch aus.
+Voraussetzungen für die Brille sind eine aktive OpenXR-Laufzeit mit Direct3D 11, zwei primäre Stereoansichten und ein kompatibles RGBA8- oder BGRA8-Format. Die Monitoransicht funktioniert auch ohne installierte XR-Laufzeit. Die automatische Erkennung realer Wände steht noch aus.
 
 ### Tests und Hardwareabnahme
 
@@ -105,7 +118,7 @@ Start-Process .\build\xoros.exe -ArgumentList '--self-test' -Wait -PassThru | Se
 
 Der unsichtbare Integrationstest prüft unter anderem die Startmaße, Vergrößern, Verkleinern und Zurücksetzen. Exitcode 0 bedeutet Erfolg. Für den normalen Start die EXE ohne Argument öffnen. Der Ordner `web`, `WebView2Loader.dll` und `openxr_loader.dll` müssen neben der EXE bleiben. Nach Änderungen an den Webdateien erneut bauen.
 
-Der Windows-Host verwendet eine eingebettete WebView2-Ansicht. Offscreen-Rendering für XR, Handtracking und Hosts für andere Betriebssysteme sind offen.
+Der Windows-Host verwendet eine eingebettete WebView2-Ansicht. Das Rendern der vollständigen HTML-Oberfläche für XR und Hosts für weitere Betriebssysteme sind noch offen.
 
 ## Erster HTML-Prototyp
 
