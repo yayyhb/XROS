@@ -1,19 +1,24 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shlwapi.h>
+#include <psapi.h>
 #include <WebView2.h>
 #include <xoros/workspace.hpp>
 #include <string>
 #include <cwchar>
 #include "volume.hpp"
+#include "preview.hpp"
 
 namespace {
 HWND window;
 ICoreWebView2Controller* controller;
 ICoreWebView2* view;
+ICoreWebView2Environment8* processSource;
 xoros::Workspace workspace;
 std::wstring page;
 bool testing;
+lumen::Preview preview;
+bool verifiedHardware=false, verifiedSoftware=false;
 int result = 1;
 
 void fail(const wchar_t* reason, HRESULT hr) {
@@ -56,7 +61,55 @@ HRESULT navigation(ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* args
     args->get_Uri(&url);
     bool allowed=localPage(url);
     CoTaskMemFree(url);
+    if(allowed) preview.close();
     return args->put_Cancel(!allowed);
+}
+
+HRESULT reportGraphics(ICoreWebView2* sender,HRESULT hr=S_OK) {
+    const auto g=preview.stats();
+    wchar_t response[480];
+    swprintf(response,480,
+        L"{\"type\":\"graphics\",\"active\":%d,\"warp\":%d,\"textures\":%u,\"slots\":%u,"
+        L"\"bytes\":%u,\"uploads\":%u,\"measured\":%d,\"local\":%llu,\"nonlocal\":%llu,\"error\":%lu}",
+        int(preview.active()),int(g.warp),g.textures,g.slots,g.bytes,g.uploads,int(g.measured),
+        g.local,g.nonlocal,FAILED(hr)?static_cast<unsigned long>(hr):0UL);
+    return sender->PostWebMessageAsJson(response);
+}
+
+// Private committed bytes, not working-set or GPU memory.
+unsigned long long privateBytes(HANDLE process) {
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb=sizeof counters;
+    if (!GetProcessMemoryInfo(process,reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),
+                              sizeof counters)) return 0;
+    return counters.PrivateUsage;
+}
+
+HRESULT reportMemory(ICoreWebView2* sender) {
+    UINT32 total=0, measured=0;
+    unsigned long long bytes=0;
+    ICoreWebView2ProcessInfoCollection* processes=nullptr;
+    if (processSource && SUCCEEDED(processSource->GetProcessInfos(&processes)) && processes) {
+        processes->get_Count(&total);
+        for (UINT32 i=0;i<total;++i) {
+            ICoreWebView2ProcessInfo* info=nullptr;
+            if (FAILED(processes->GetValueAtIndex(i,&info)) || !info) continue;
+            INT32 pid=0;
+            info->get_ProcessId(&pid);
+            info->Release();
+            if (pid<=0) continue;
+            HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+            if (!process) continue;
+            const auto used=privateBytes(process);
+            CloseHandle(process);
+            if (used) {bytes+=used; ++measured;}
+        }
+        processes->Release();
+    }
+    wchar_t response[220];
+    swprintf(response,220,L"{\"type\":\"memory\",\"host\":%llu,\"web\":%llu,\"measured\":%u,\"total\":%u}",
+             privateBytes(GetCurrentProcess()),bytes,measured,total);
+    return sender->PostWebMessageAsJson(response);
 }
 
 HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* args) {
@@ -69,6 +122,29 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
     if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) return S_OK;
     std::wstring command(raw);
     CoTaskMemFree(raw);
+    if (command==L"memory") {
+        if(preview.active()) reportGraphics(sender);
+        return reportMemory(sender);
+    }
+    if(command==L"gpu:open" || (testing && command==L"gpu:warp"))
+        return reportGraphics(sender,preview.open(window,testing,command==L"gpu:warp"));
+    if(command==L"gpu:close") {
+        preview.close();
+        return reportGraphics(sender);
+    }
+    if(command.size()>=6 && command.starts_with(L"gpu:") && command[4]>=L'0' &&
+       command[4]<=L'2' && command[5]==L':') {
+        HRESULT hr=preview.update(command[4]-L'0',std::wstring_view(command).substr(6));
+        if(FAILED(hr)) preview.close();
+        return reportGraphics(sender,hr);
+    }
+    if(testing && command==L"gpu:verify") {
+        const auto info=preview.stats();
+        const bool ok=preview.verifyPixels();
+        if(ok && info.warp) verifiedSoftware=true;
+        if(ok && !info.warp && info.measured) verifiedHardware=true;
+        return sender->PostWebMessageAsJson(ok?L"{\"type\":\"pixels\",\"ok\":true}":L"{\"type\":\"pixels\",\"ok\":false}");
+    }
     if (command==L"volume-preset") {
         xoros::VolumeParams preset;
         preset.volume_width_t=40;
@@ -83,7 +159,9 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
     else if (command==L"shrink") workspace.scale(1.f/1.1f);
     else if (command==L"reset") workspace={};
     else if (testing && command==L"verified") {
-        result=0;
+        result=verifiedSoftware && !preview.active()?0:8;
+        if(std::wstring(GetCommandLineW()).find(L"--require-hardware")!=std::wstring::npos &&
+           !verifiedHardware) result=9;
         PostMessageW(window,WM_CLOSE,0,0);
         return S_OK;
     } else if (command!=L"state") return S_OK;
@@ -118,6 +196,11 @@ HRESULT ready(HRESULT hr,ICoreWebView2Controller* ctrl) {
 }
 
 HRESULT environment(HRESULT hr,ICoreWebView2Environment* env) {
+    if (SUCCEEDED(hr) && env) {
+        IID iid{};
+        IIDFromString(L"{d6eb91dd-c3d2-45e5-bd29-6dc2bc4de9cf}",&iid);
+        env->QueryInterface(iid,reinterpret_cast<void**>(&processSource));
+    }
     static Handler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,HRESULT,ICoreWebView2Controller*>
         completion(L"{6c4819f3-c9b7-4260-8127-c9f5bde7f68c}",ready);
     if (FAILED(hr)||!env||FAILED(hr=env->CreateCoreWebView2Controller(window,&completion)))
@@ -127,14 +210,21 @@ HRESULT environment(HRESULT hr,ICoreWebView2Environment* env) {
 
 LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     switch(msg) {
+    case lumen::previewClosed:
+        preview.close();
+        if(view) reportGraphics(view);
+        return 0;
     case WM_SIZE: resize(); break;
     case WM_MOVE: if(controller) controller->NotifyParentWindowPositionChanged(); break;
     case WM_SETFOCUS: if(controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); break;
     case WM_TIMER: if(testing && wp==42) {result=2;DestroyWindow(hwnd);} break;
     case WM_DESTROY:
+        preview.close();
         if(controller) controller->Close();
         if(view) view->Release();
         if(controller) controller->Release();
+        if(processSource) processSource->Release();
+        processSource=nullptr;
         view=nullptr; controller=nullptr;
         PostQuitMessage(0);
         return 0;

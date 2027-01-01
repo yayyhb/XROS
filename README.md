@@ -13,6 +13,24 @@ Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. 
 3. **Den Raum frei gestalten.** Jede Fläche lässt sich frei positionieren, drehen, skalieren und bei Bedarf an einer Wand ausrichten. Automatische Anordnung bleibt optional.
 4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus Lumen zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
 
+## Phase 3 · Cache und Ressourcenmonitor
+
+Im [Elementstudio](web/index.html#svgLab) unter **SVG** teilen sich anfangs zwei Balken eine Variante. Zusammen mit dem Raumschild ergibt das zwei Vorlagen, zwei Varianten und drei Instanzen. Ändere die Farbe eines Balkens, um eine dritte Variante zu erzeugen. Entferne beide Balken und das Schild, um alle drei Zähler auf null zu bringen. Beim Wiedereinfügen bleiben die Einstellungen erhalten.
+
+„Messung pausieren“ hält die Anzeige an. Die Cache-Verwaltung läuft weiter. Der UI-Takt misst JavaScript-Animationsaufrufe pro Sekunde. Die Windows-App zeigt zusätzlich den privaten Speicher der Host- und WebView2-Prozesse in MiB. Details stehen in der [SVG-Dokumentation](docs/svg-engine.md).
+
+### Native Direct3D-Vorschau unter Windows
+
+`build\xoros.exe` öffnen und **SVG → Native Vorschau öffnen** wählen. Das zweite Fenster zeigt oben das Raumschild und darunter den linken und rechten Balken. Text, Farben und Regler ändern die Vorschau. Die Schwebeanimation bleibt im Webfenster. Beim Schließen der Vorschau gibt der Host das Grafikgerät und die Texturen frei. Der direkte Browserstart bietet den nativen Modus nicht an.
+
+Der Monitor zeigt aktive Flächen, gemeinsam genutzte Texturen, RGBA-Nutzdaten und die Anzahl der Uploads seit dem Öffnen. Die beiden DXGI-Werte beziehen sich auf den C++-Prozess. Bei fehlender Hardwarebeschleunigung versucht Lumen die Wiedergabe über den Software-Renderer WARP.
+
+```powershell
+Start-Process .\build\xoros.exe -ArgumentList '--self-test','--require-hardware' -Wait -PassThru | Select-Object ExitCode
+```
+
+Der normale Selbsttest erlaubt WARP als Ersatz. Die zusätzliche Option verlangt Hardware und die Abfrage beider DXGI-Speicherbereiche. Exitcode 9 bedeutet, dass diese Zusatzprüfung fehlgeschlagen ist.
+
 ## Phase 2 · SVG-Vorlagen ausprobieren
 
 Im [Elementstudio](web/index.html#svgLab) oben **SVG** wählen. Das [Raumschild](examples/sign.svg) lässt sich beschriften, verschieben, drehen und skalieren. Schriftart, Stil, Größe, Gewicht und Farben ändern sich direkt in der Vorschau. „Schweben starten“ bewegt das Schild unabhängig von seiner eingestellten Position. „Zurücksetzen“ beendet die Animation und stellt die Vorgaben wieder her.
@@ -27,7 +45,7 @@ Der Host-Selbsttest prüft nach den Flächenmaßen auch die SVG-Vorgabe, getrenn
 
 `build\xoros.exe` startet das lokale Elementstudio in WebView2. In der Zeile **Arbeitsfläche 01** ändern „Kleiner“ und „Größer“ die erste Fläche im C++-Arbeitsbereich. Die Miniatur und die Maße in Millimetern folgen der Antwort des Kerns. „Originalgröße“ stellt 1280 × 720 mm wieder her. Die eigenständige GDI-Wandsimulation läuft in einem getrennten Prozess und teilt diesen Zustand nicht.
 
-Der [Host](src/host.cpp) akzeptiert von der lokalen Startseite die Nachrichten `state`, `grow`, `shrink` und `reset`. Das [JavaScript-Modul](web/host.js) empfängt die Maße als JSON. Im normalen Browser bleibt die Host-Steuerung ausgeblendet. Die WebView2-Profile liegen in `%LOCALAPPDATA%\XOROS`.
+Der [Host](src/host.cpp) akzeptiert von der lokalen Startseite die Nachrichten `state`, `grow`, `shrink`, `reset`, `volume-preset`, `memory` und die `gpu:`-Befehle der Vorschau. Das [JavaScript-Modul](web/host.js) empfängt die Maße als JSON. Im normalen Browser bleibt die Host-Steuerung ausgeblendet. Die WebView2-Profile liegen in `%LOCALAPPDATA%\XOROS`.
 
 ### Build und Test unter Windows x64
 

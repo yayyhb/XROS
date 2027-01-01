@@ -1,5 +1,27 @@
 ﻿# SVG-Engine
 
+## Phase 3 · Web-Cache und Messwerte
+
+Der [zentrale Cache](../web/cache.js) verwaltet die geparsten Vorlagen der Web Components. Pro Vorlage gibt es eine Tabelle aktiver Varianten. Der Schlüssel besteht aus den Parameterwerten in Schemareihenfolge. Hexfarben werden dafür kleingeschrieben. Identische Varianten teilen sich die aufgelösten Texte und Attributwerte. Der konkrete SVG-Baum und die Animation bleiben pro Instanz unabhängig.
+
+Beim Ändern erwirbt die Instanz zuerst die neue Variante. Nach der Aktualisierung gibt sie die vorherige frei. Beim Entfernen verschwindet jede ungenutzte Variante sofort aus der Tabelle, beim letzten Nutzer auch die geparste Vorlage. Die gebündelten Quelldaten, die Werte zum Wiedereinfügen und der Speicher der Web-Engine haben eine eigene Lebensdauer. Die Zähler beziehen sich nur auf verwaltete SVG-Komponenten. Ein leerer Cache bedeutet daher keinen sofortigen Rückgang des Prozessspeichers.
+
+Der [Monitor](../web/monitor.js) aktualisiert die Zähler bei Änderungen. Der UI-Takt misst die Aufruffrequenz von `requestAnimationFrame` über mindestens eine Sekunde. Er erlaubt keine Aussage zur tatsächlichen Bildausgabe eines Headsets. Pausieren und Ausblenden des Dokuments stoppen die regelmäßigen Messungen.
+
+Der Windows-Host liest alle zwei Sekunden auf Anfrage [PrivateUsage](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex) für sich und die über [GetProcessInfos](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2environment8) ermittelten Prozesse. Der Monitor zeigt die Anzahl erfolgreich gemessener Prozesse neben der Gesamtzahl. Ein Strich bedeutet, dass kein Wert verfügbar ist. Diese Daten erfassen weder die genaue Größe des SVG-Caches noch den GPU-Speicher.
+
+Der WebView2-Selbsttest wechselt die Balkenwerte tausendmal, prüft die Zusammenführung identischer Varianten und entfernt am Ende alle Komponenten. Alle drei Zähler müssen null sein.
+
+### Native Vorschau und Texturcache
+
+Die [Web-Anbindung](../web/preview.js) rasterisiert geänderte SVG-Zustände in WebView2 mit Canvas. Pro Durchlauf entsteht höchstens ein Bild je Fläche. Der Transport verwendet Base64-kodierte RGBA-Daten in lokalen Nachrichten. Die Vorschau zeigt feste Rastergrößen von 320 × 205 Pixeln für das Schild und 324 × 48 Pixeln je Balken. Web-Animationen außerhalb der SVG-Attribute bleiben im Browser. Für kontinuierliches XR-Streaming steht eine direkte GPU-Übergabe noch aus.
+
+Der [C++-Renderer](../src/preview.cpp) akzeptiert drei feste Plätze mit geprüften Pufferlängen. Bei gleicher Größe und identischen Pixeln teilen sich mehrere Plätze eine unveränderliche Direct3D-11-Textur. Der letzte freigegebene Platz entfernt auch die zugehörige CPU-Kopie. Das Fenster nutzt eine eigene DXGI-Swapchain. Bei fehlender Hardware kann WARP die Grafiksoftware auf der CPU ausführen.
+
+Der RGBA-Zähler summiert Breite × Höhe × 4 pro eindeutiger Textur. Speicher für Zeilenausrichtung, Treiber und Fensterpuffer ist darin nicht enthalten. [DXGI QueryVideoMemoryInfo](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo) liefert separat die lokale und nicht lokale Nutzung des Hostprozesses auf dem verwendeten Adapter. Diese Werte umfassen keine separaten WebView2-Prozesse.
+
+Der Integrationstest bedient die Regler, prüft das Teilen, Trennen und erneute Teilen sowie die Freigabe aller Texturen. Er kopiert den zusammengesetzten Bildpuffer in eine auslesbare Textur und vergleicht alle drei Bereiche zeilenweise mit den übertragenen Pixeln. Ein zweiter Durchgang erzwingt WARP.
+
 ## Implementiert in Phase 2
 
 Der [Generator](../tools/svggen.cpp) liest vertrauenswürdige Projektdateien. Pro Variable steht im Schema eine Zeile mit Namen und Typ. Unterstützt sind `number` mit Unter- und Obergrenze, `color` als #RRGGBB, `text` für Textknoten und `choice` für eine Liste zulässiger Werte. Namen beginnen mit einem ASCII-Großbuchstaben, danach sind Großbuchstaben, Ziffern und einzelne Unterstriche zwischen Wortteilen zulässig. Eine statische Vorlage benötigt ein leeres Schema. Der Generator prüft die Platzhalter und das Schema. Die XML-Prüfung erfolgt beim ersten Einfügen im Browser.
@@ -12,7 +34,7 @@ left.setParams({volume_width_t: 40, fill_color_t: '#ffb454'});
 left.setParams({volume_width_t: 65});
 ```
 
-Unbekannte Felder und ungültige Werte lösen vor der Änderung einen TypeError aus. Beim Entfernen der letzten Instanz werden der geparste Baum und die Bindungen freigegeben. Die gebündelten Quelldaten bleiben wie das JavaScript im Dokument geladen. Die Regler behalten die letzten Parameter zum Wiedereinfügen. Der native Texturcache und die weiter unten beschriebene Szenen-API sind weiterhin Entwürfe.
+Unbekannte Felder und ungültige Werte lösen vor der Änderung einen TypeError aus. Beim Entfernen der letzten Instanz werden der geparste Baum und die Bindungen freigegeben. Die gebündelten Quelldaten bleiben wie das JavaScript im Dokument geladen. Die Regler behalten die letzten Parameter zum Wiedereinfügen. Die weiter unten beschriebene Szenen-API bleibt ein Entwurf.
 
 ### Raumschild
 
@@ -104,7 +126,7 @@ Die Engine prüft alle übergebenen Werte gemeinsam. Bei einem Fehler meldet sie
 
 Mehrere Änderungen vor dem nächsten Renderdurchlauf werden zusammengefasst. Bis die neue Textur bereitsteht, bleibt die bisherige sichtbar. Beim Wechsel wird die alte Referenz freigegeben. Eine fortlaufende Änderungsnummer je Instanz verhindert, dass ein verspätetes Ergebnis einen neueren Wert überschreibt. Das Entfernen der Instanz verwirft auch ausstehende Änderungen.
 
-## Lebensdauer des nativen Cache
+## Entwurf für einen erweiterten nativen Cache
 
 Ein Element ist eine in die Szene eingefügte SVG-Instanz. Eine Quelldatei kann in vielen Instanzen vorkommen. Für die erste Version gilt eine ausgeblendete, weiterhin eingebundene Instanz als aktiv.
 

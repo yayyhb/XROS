@@ -48,14 +48,14 @@ if(WIN32)
         else()
             set(arch x86)
         endif()
-        add_executable(xoros_host WIN32 src/host.cpp)
+        add_executable(xoros_host WIN32 src/host.cpp src/preview.cpp)
         set_target_properties(xoros_host PROPERTIES OUTPUT_NAME xoros)
         target_include_directories(xoros_host PRIVATE "${generated}")
         target_include_directories(xoros_host SYSTEM PRIVATE "${native}/include")
         if(MINGW)
             target_include_directories(xoros_host PRIVATE src/compat)
         endif()
-        target_link_libraries(xoros_host PRIVATE xoros shlwapi ole32 uuid user32
+        target_link_libraries(xoros_host PRIVATE xoros d3d11 dxgi crypt32 shlwapi psapi ole32 uuid user32
             "${native}/${arch}/WebView2Loader.dll.lib")
         add_custom_target(xoros_assets ALL
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/web" "$<TARGET_FILE_DIR:xoros_host>/web"

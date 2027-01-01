@@ -1,7 +1,7 @@
 ﻿'use strict';
 (() => {
   // Only bundled project SVGs are trusted. Never insert parameter values as markup.
-  const cache = new Map();
+  const cache = new SvgCache(compile);
   const token = /\[\[[ \t]*([A-Z][A-Z0-9_]*)[ \t]*\]\]/g;
   function compile({svg, fields}) {
     const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
@@ -24,7 +24,7 @@
       node.childNodes.forEach((child,i)=>visit(child,[...path,i]));
     };
     visit(root,[]);
-    return {root,bindings,users:0};
+    return {root,bindings};
   }
 
   function validate(fields,values) {
@@ -44,6 +44,7 @@
     #asset;
     #values;
     #bindings;
+    #lease;
     constructor(asset,initial) {
       super();
       this.#asset=asset;
@@ -52,20 +53,25 @@
     }
     connectedCallback() {
       if (this.#bindings) return;
-      const entry=cache.get(this.#asset) ?? compile(this.#asset);
-      const svg=document.importNode(entry.root,true);
-      this.#bindings=entry.bindings.map(binding=>({
-        ...binding, node:binding.path.reduce((node,i)=>node.childNodes[i],svg)
-      }));
-      this.#render({});
-      this.shadowRoot.replaceChildren(svg);
-      entry.users++;
-      cache.set(this.#asset,entry);
+      const lease=cache.acquire(this.#asset,this.#values);
+      try {
+        const svg=document.importNode(lease.root,true);
+        this.#bindings=lease.bindings.map(({attr,path})=>({
+          attr,node:path.reduce((node,i)=>node.childNodes[i],svg)
+        }));
+        this.#render(lease.strings);
+        this.shadowRoot.replaceChildren(svg);
+        this.#lease=lease;
+      } catch(error) {
+        lease.release();
+        this.#bindings=null;
+        throw error;
+      }
     }
     disconnectedCallback() {
       if (!this.#bindings) return;
-      const entry=cache.get(this.#asset);
-      if (--entry.users===0) cache.delete(this.#asset);
+      this.#lease.release();
+      this.#lease=null;
       this.#bindings=null;
       this.shadowRoot.replaceChildren();
     }
@@ -73,14 +79,20 @@
     setParams(changes) {
       const next={...this.#values,...changes};
       validate(this.#asset.fields,next);
-      const previous=this.#values;
+      if (this.#lease) {
+        if (Object.keys(next).every(key=>next[key]===this.#values[key])) return;
+        const replacement=cache.acquire(this.#asset,next);
+        try {this.#render(replacement.strings)}
+        catch(error) {replacement.release();throw error}
+        this.#lease.release();
+        this.#lease=replacement;
+      }
       this.#values=next;
-      if (this.#bindings) this.#render(previous);
     }
-    #render(previous) {
-      for (const {node,attr,parts,keys} of this.#bindings) {
-        if (keys.every(key=>previous[key]===this.#values[key])) continue;
-        const text=parts.map((part,i)=>i%2 ? this.#values[keys[(i-1)/2]] : part).join('');
+    #render(strings) {
+      for (const [i,{node,attr}] of this.#bindings.entries()) {
+        const text=strings[i];
+        if (this.#lease?.strings[i]===text) continue;
         if (attr) node.setAttribute(attr,text);
         else node.data=text;
       }
@@ -133,8 +145,10 @@
       }
     }
     setParams(values) {
+      const prev=this.params;
       super.setParams(values);
-      if (this.isConnected) this.fitName();
+      if (this.isConnected && ['room_name_t','font_family_t','font_style_t','font_size_t','font_weight_t']
+          .some(k=>k in values && values[k]!==prev[k])) this.fitName();
     }
     toggleMotion(rate) {
       if (!this.#float) {
@@ -153,6 +167,15 @@
   const sign=document.querySelector('#signLab xoros-sign');
   const floatButton=document.getElementById('floatSign');
   const speed=document.getElementById('signSpeed');
+  const toggleSign=document.getElementById('toggleSign');
+  toggleSign.onclick=()=>{
+    if (sign.isConnected) sign.remove();
+    else document.getElementById('signSlot').append(sign);
+    toggleSign.textContent=sign.isConnected?'Entfernen':'Einfügen';
+    floatButton.textContent='Schweben starten';
+    for (const control of [...settings.querySelectorAll('fieldset'),speed,floatButton,document.getElementById('resetSign')])
+      control.disabled=!sign.isConnected;
+  };
   settings.onsubmit=e=>e.preventDefault();
   settings.oninput=()=>sign.setParams(readSign());
   floatButton.onclick=()=>{
@@ -171,7 +194,7 @@
   const cards=[...document.querySelectorAll('#svgLab article')];
   const count=document.getElementById('templateCount');
   function report() {
-    const users=cache.get(lumenTemplates.Volume)?.users || 0;
+    const users=cache.stats(lumenTemplates.Volume).instances;
     count.value=(users?'1 Vorlage':'0 Vorlagen')+' · '+users+(users===1?' Instanz':' Instanzen');
   }
   function update(card,params) {
@@ -194,11 +217,13 @@
       else card.querySelector('.bar').append(bar);
       card.querySelector('fieldset').disabled=!bar.isConnected;
       toggle.textContent=bar.isConnected?'Entfernen':'Einfügen';
-      report();
     };
     update(card,{});
   }
   report();
+  cache.addEventListener('change',report);
+  const testGraphics=connectPreview(cache);
+  monitorResources(cache);
   const host=window.chrome?.webview;
   const preset=document.getElementById('preset');
   if (host) {
@@ -212,13 +237,19 @@
     });
   }
 
-  function selfTest() {
+  async function selfTest() {
+    await testGraphics();
     function check(ok) {if(!ok) throw Error('SVG self-test failed')}
     const [a,b]=cards.map(card=>card.querySelector('xoros-volume'));
     const rect=bar=>bar.shadowRoot.querySelector('rect:last-child');
-    const entry=cache.get(lumenTemplates.Volume);
-    check(entry.users===2 && rect(a).getAttribute('width')==='40' && rect(a).getAttribute('fill')==='#ffb454');
+    const bars=()=>cache.stats(lumenTemplates.Volume);
+    check(bars().instances===2 && rect(a).getAttribute('width')==='40' && rect(a).getAttribute('fill')==='#ffb454');
     check(rect(b).getAttribute('width')==='72');
+    check(bars().variants===2);
+    b.setParams({fill_color_t:'#FFB454',volume_width_t:40});
+    check(bars().variants===1 && bars().instances===2);
+    for(let i=0;i<1000;i++) b.setParams({volume_width_t:i%101});
+    check(bars().variants===2 && cache.stats().instances===3);
     const slider=cards[1].querySelector('[type=range]');
     slider.value=41;
     slider.dispatchEvent(new Event('input',{bubbles:true}));
@@ -230,12 +261,12 @@
     }
     const [left,right]=cards.map(card=>card.querySelector('button'));
     left.click();
-    check(entry.users===1 && !a.shadowRoot.firstChild);
+    check(bars().instances===1 && bars().variants===1 && !a.shadowRoot.firstChild);
     right.click();
-    check(!cache.has(lumenTemplates.Volume) && cache.size===1);
+    check(!bars().templates && cache.stats().templates===1);
     left.click();
     right.click();
-    check(cache.size===2 && rect(b).getAttribute('width')==='41');
+    check(cache.stats().templates===2 && rect(b).getAttribute('width')==='41');
     const root=sign.shadowRoot;
     const title='Büro & <Test>';
     settings.elements.room_name_t.value=title;
@@ -258,11 +289,23 @@
     check(motion.playState==='running');
     document.getElementById('resetSign').click();
     check(motion.playState==='idle' && sign.params.rotation_t===0 && sign.params.room_name_t==='Studio');
-    sign.remove();
-    check(!cache.has(lumenTemplates.Sign));
+    floatButton.click();
+    const running=root.getElementById('motion').getAnimations()[0];
+    toggleSign.click();
+    check(!cache.stats(lumenTemplates.Sign).templates && running.playState==='idle');
+    toggleSign.click();
+    check(sign.isConnected && cache.stats(lumenTemplates.Sign).instances===1);
+    toggleSign.click();
     left.click();
     right.click();
-    check(cache.size===0);
-    host.postMessage('verified');
+    check(Object.values(cache.stats()).every(n=>n===0));
+    function verifyMemory({data}) {
+      if (data?.type!=='memory') return;
+      host.removeEventListener('message',verifyMemory);
+      check(data.host>0 && data.measured<=data.total && (data.measured===0 || data.web>0));
+      host.postMessage('verified');
+    }
+    host.addEventListener('message',verifyMemory);
+    host.postMessage('memory');
   }
 })();

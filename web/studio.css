@@ -67,3 +67,14 @@ aside h2{margin:0}
 .signStage select{display:inline;width:auto;margin:0}
 xoros-sign{display:block}
 .signPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+#signSlot{aspect-ratio:640/410}
+#metrics{margin-bottom:18px;padding:18px 22px;background:var(--panel);border:1px solid var(--line);border-radius:18px}
+#metrics dl{margin:16px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:12px}
+#metrics dd{font:600 1.25rem/1.6 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:0}
+#metrics dt,#metrics p{font-size:14px;color:#acbdd2}
+#metrics p{margin:8px 0}
+#metrics summary{font-size:14px}
+#monitorStatus{color:var(--accent);margin-right:auto;font-size:14px}
+#metrics table{font-size:14px}
+#metrics th,#metrics td{padding:6px 2px}
+#graphics{border-top:1px solid var(--line);margin:14px 0;padding-top:14px} #graphicsStatus{font-size:14px;color:var(--accent)} #graphicsMetrics{font-variant-numeric:tabular-nums}

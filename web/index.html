@@ -10,7 +10,9 @@
 <script defer src="studio.js"></script>
 <script defer src="volume.generated.js"></script>
 <script defer src="sign.generated.js"></script>
-<script defer src="svg.js"></script>
+<script defer src="cache.js"></script>
+<script defer src="monitor.js"></script>
+<script defer src="preview.js"></script><script defer src="svg.js"></script>
 <script defer src="host.js"></script></head>
 <body>
 <header><a class="brand" href="#studio">◈ Lumen</a><nav><a href="#studio">Studio</a><a href="#svgLab">SVG</a><a href="#gallery">Beispiele</a><a href="#index">Elementindex</a></nav></header>
@@ -50,10 +52,33 @@
 </fieldset></form></div>
 <section id="svgLab">
 <h2>SVG-Vorlagen</h2>
+<section id="metrics" aria-label="Ressourcenmonitor">
+<div class="row"><strong>Ressourcen</strong><span id="monitorStatus">Live</span>
+<button id="pauseMonitor">Messung pausieren</button></div>
+<dl>
+<div><dt>Vorlagen</dt><dd id="templateTotal">–</dd></div>
+<div><dt>Varianten</dt><dd id="variantTotal">–</dd></div>
+<div><dt>Instanzen</dt><dd id="instanceTotal">–</dd></div>
+<div><dt>UI-Takt</dt><dd id="frameRate">–</dd></div>
+<div><dt>C++-Host</dt><dd id="hostBytes">–</dd></div>
+<div><dt>WebView2</dt><dd id="webBytes">–</dd></div>
+</dl>
+<p id="memoryNote">Speichermessung nur in der Windows-App verfügbar.</p>
+<div id="graphics" hidden>
+<div class="row"><button id="showGraphics">Native Vorschau öffnen</button><strong id="graphicsStatus">Vorschau aus</strong></div>
+<p id="graphicsMetrics"></p>
+<p>Raumschild und Balken in einem eigenen Direct3D-Fenster. Die Vorschau folgt den SVG-Werten. Die Schwebeanimation bleibt im Webfenster.</p>
+</div>
+<details><summary>Cache je SVG und Messverfahren</summary>
+<table><thead><tr><th>Vorlage</th><th>Varianten</th><th>Instanzen</th></tr></thead>
+<tbody id="cacheRows"></tbody></table>
+<p>Gleiche Werte teilen sich eine Variante. Eine Vorlage bleibt aktiv, solange mindestens eine Instanz eingebunden ist. Der UI-Takt zählt Animationsaufrufe pro Sekunde. Die Speicherwerte zeigen privat zugesicherten Prozessspeicher, einschließlich Speicher außerhalb des SVG-Caches.</p>
+</details>
+</section>
 <div class="studio" id="signLab">
 <div class="signStage">
-<div class="row"><code>sign.svg</code><span>Raumschild</span></div>
-<xoros-sign></xoros-sign>
+<div class="row"><code>sign.svg</code><span>Raumschild</span><button id="toggleSign">Entfernen</button></div>
+<div id="signSlot"><xoros-sign></xoros-sign></div>
 <div class="row"><button id="floatSign" class="primary">Schweben starten</button>
 <label>Tempo <select id="signSpeed"><option value="0.5">0,5 ×</option><option value="1" selected>1 ×</option><option value="2">2 ×</option></select></label>
 <button id="resetSign">Zurücksetzen</button></div>
