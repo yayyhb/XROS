@@ -1,9 +1,27 @@
 #include <xoros/workspace.hpp>
+#include <xoros/eye.hpp>
 #include <cstdio>
 
 #define CHECK(expr) do { if (!(expr)) { std::printf("Failed: %s\n", #expr); return 1; } } while (false)
 
 int main() {
+    xoros::Eye left{-.032f},right{.032f};
+    const auto l=left.project({0,0,2}),r=right.project({0,0,2});
+    CHECK(l.x==-r.x && l.x>0 && l.w==2 && l.z==1.9f);
+    CHECK(l.x/l.w>left.project({0,0,4}).x/4);
+    xoros::Eye eye;
+    eye.left=-.5f;eye.up=1.5f;eye.z=-1;
+    auto edge=eye.project({-.5f,1.5f,2});
+    CHECK(edge.x==-1 && edge.y==1 && edge.w==1);
+    CHECK(eye.project({0,0,1.05f}).z<0);
+    eye={};
+    eye.qy=eye.qw=std::sqrt(.5f);
+    const auto turned=eye.project({-2,0,0});
+    CHECK(eye.valid() && std::abs(turned.x)<.001f && std::abs(turned.w-2)<.001f);
+    eye.right=eye.left;
+    CHECK(!eye.valid());
+    eye={};eye.qx=NAN;
+    CHECK(!eye.valid());
     xoros::Workspace w;
     CHECK(!w.grab({0, 0}));
     CHECK(w.grab({.82f, 0}));

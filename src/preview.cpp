@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "preview.hpp"
+#include "xr_session.hpp"
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <cmath>
@@ -35,14 +36,14 @@ Vertex vs(uint id:SV_VertexID) {
 Texture2D image:register(t0);
 SamplerState linearClamp:register(s0);
 float4 ps(Vertex v):SV_TARGET { return image.Sample(linearClamp,v.uv); }
-cbuffer Layout : register(b0) { float4 corners[4]; float4 accent; };
+cbuffer Layout : register(b0) { float4 corners[4]; float4 accent; float4 outputFlags; };
 Vertex panelVS(uint id:SV_VertexID) {
     Vertex v;
     v.position=corners[id];
     v.uv=float2(id&1,id>>1);
     return v;
 }
-float4 panelPS(Vertex v):SV_TARGET {
+float4 panelColor(Vertex v) {
     float2 uv=v.uv;
     float2 edge=min(uv,1-uv);
     if(min(edge.x*1.777778,edge.y)<.022) return accent;
@@ -50,6 +51,11 @@ float4 panelPS(Vertex v):SV_TARGET {
     float2 bar=(uv-float2(.06,.384))/float2(.88,.232);
     if(all(bar>=0) && all(bar<=1)) return image.SampleLevel(linearClamp,bar,0);
     return float4(.075,.115,.169,1);
+}
+float4 panelPS(Vertex v):SV_TARGET {
+    float4 color=panelColor(v);
+    if(outputFlags.x>0) color.rgb=pow(max(color.rgb,0),2.2);
+    return color;
 }
 )";
 struct Image {
@@ -70,7 +76,7 @@ struct Renderer {
     ComPtr<ID3D11SamplerState> sampler;
     bool spatial=false;
     xoros::Workspace workspace;
-    struct Layout {xoros::Surface::Clip corners[4];float accent[4];};
+    struct Layout {xoros::Surface::Clip corners[4];float accent[4],outputFlags[4];};
     ComPtr<ID3D11Buffer> layout;
     ComPtr<ID3D11VertexShader> panelVS;
     ComPtr<ID3D11PixelShader> panelPS;
@@ -82,7 +88,8 @@ struct Renderer {
     ComPtr<ID3D11Texture2D> back;
     ComPtr<ID3D11RenderTargetView> target;
     std::array<std::shared_ptr<Image>,3> slots;
-    HRESULT init(D3D_DRIVER_TYPE type) {
+    std::unique_ptr<StereoSession> xr;
+    HRESULT init(D3D_DRIVER_TYPE type,IDXGIAdapter* preferred) {
         DXGI_SWAP_CHAIN_DESC desc{};
         desc.BufferDesc.Width=width;
         desc.BufferDesc.Height=height;
@@ -94,7 +101,7 @@ struct Renderer {
         desc.Windowed=TRUE;
         desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         warp=type==D3D_DRIVER_TYPE_WARP;
-        HRESULT hr=D3D11CreateDeviceAndSwapChain(nullptr,type,nullptr,0,nullptr,0,
+        HRESULT hr=D3D11CreateDeviceAndSwapChain(preferred,preferred?D3D_DRIVER_TYPE_UNKNOWN:type,nullptr,0,nullptr,0,
             D3D11_SDK_VERSION,&desc,&chain,&device,nullptr,&context);
         if(FAILED(hr)) return hr;
         ComPtr<IDXGIDevice> dx;
@@ -148,11 +155,18 @@ struct Renderer {
         if(FAILED(hr)) return hr;
         return device->CreateDepthStencilView(texture.Get(),nullptr,&depth);
     }
-    void drawPanels() {
-        D3D11_VIEWPORT viewport{22,222,320,160,0,1};
+    static void drawEye(void* renderer,const xoros::Eye& eye,ID3D11RenderTargetView* color,
+                        ID3D11DepthStencilView* z,D3D11_VIEWPORT viewport,bool srgb,bool opaque) {
+        auto& r=*static_cast<Renderer*>(renderer);
+        const float bg[]={.004f,.007f,.012f,1},transparent[]={0,0,0,0};
+        r.context->ClearRenderTargetView(color,opaque?bg:transparent);
+        r.drawPanels(viewport,color,z,&eye,srgb);
+    }
+    void drawPanels(D3D11_VIEWPORT viewport,ID3D11RenderTargetView* color,
+                    ID3D11DepthStencilView* z,const xoros::Eye* eye=nullptr,bool srgb=false) {
         context->RSSetViewports(1,&viewport);
-        context->ClearDepthStencilView(depth.Get(),D3D11_CLEAR_DEPTH,1,0);
-        context->OMSetRenderTargets(1,target.GetAddressOf(),depth.Get());
+        context->ClearDepthStencilView(z,D3D11_CLEAR_DEPTH,1,0);
+        context->OMSetRenderTargets(1,&color,z);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         context->VSSetShader(panelVS.Get(),nullptr,0);
         context->PSSetShader(panelPS.Get(),nullptr,0);
@@ -163,7 +177,9 @@ struct Renderer {
             if(!slots[i+1]) continue;
             const auto pose=workspace.view(i);
             Layout data{};
-            for(int j=0;j<4;++j) data.corners[j]=pose.corner(j,workspace.camera());
+            for(int j=0;j<4;++j)
+                data.corners[j]=eye?eye->project(pose.worldCorner(j)):pose.corner(j,workspace.camera());
+            data.outputFlags[0]=srgb?1.f:0.f;
             data.accent[0]=i?.65f:.46f;
             data.accent[1]=i?.57f:.96f;
             data.accent[2]=i?1.f:.82f;
@@ -200,7 +216,7 @@ struct Renderer {
             auto a=areas[i];
             context->CopySubresourceRegion(back.Get(),0,a.x,a.y,0,slots[i]->texture.Get(),0,nullptr);
         }
-        if(spatial) drawPanels();
+        if(spatial) drawPanels({22,222,320,160,0,1},target.Get(),depth.Get());
     }
     HRESULT present() {
         const double elapsed=std::chrono::duration<double,std::milli>(Clock::now()-started).count();
@@ -233,13 +249,46 @@ LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 }
 
 bool Preview::active() const { return bool(renderer); }
+bool Preview::hasXR() const { return active() && renderer->xr; }
+bool Preview::renderingXR() const { return hasXR() && renderer->xr->rendering(); }
+void Preview::stopXR() {
+    if(active()) renderer->xr.reset();
+}
+const wchar_t* Preview::startXR(HWND owner,const xoros::Workspace& workspace,bool probeOnly) {
+    if(hasXR()) return renderer->xr->status();
+    auto xr=std::make_unique<StereoSession>();
+    const auto error=xr->discover();
+    if(probeOnly) return error?error:L"detected";
+    auto preferred=error || active()?ComPtr<IDXGIAdapter>{}:xr->adapter();
+    if(FAILED(open(owner,false,false,preferred.Get())) || FAILED(layout(true,workspace))) {
+        close();
+        return L"preview";
+    }
+    if(error) return error;
+    if(renderer->warp) return L"adapter";
+    if(auto failure=xr->connect(renderer->device.Get())) return failure;
+    renderer->xr=std::move(xr);
+    return renderer->xr->status();
+}
+const wchar_t* Preview::tickXR() {
+    if(!hasXR()) return nullptr;
+    auto& xr=*renderer->xr;
+    const std::wstring_view before=xr.status();
+    if(!xr.tick(renderer.get(),Renderer::drawEye)) {
+        const bool ended=std::wstring_view(xr.status())==L"idle";
+        stopXR();
+        return ended?L"idle":L"lost";
+    }
+    return before==xr.status()?nullptr:xr.status();
+}
 HRESULT Preview::layout(bool spatial,const xoros::Workspace& workspace) {
     if(!active()) return S_OK;
+    if(!spatial) stopXR();
     renderer->workspace=workspace;
     renderer->spatial=spatial;
     return renderer->present();
 }
-HRESULT Preview::open(HWND owner,bool hidden,bool software) {
+HRESULT Preview::open(HWND owner,bool hidden,bool software,IDXGIAdapter* adapter) {
     if(active()) return S_OK;
     WNDCLASSW cls{};
     cls.hInstance=GetModuleHandleW(nullptr);
@@ -260,7 +309,7 @@ HRESULT Preview::open(HWND owner,bool hidden,bool software) {
             parent.left+30,parent.top+80,rect.right-rect.left,rect.bottom-rect.top,
             owner,nullptr,cls.hInstance,nullptr);
         if(!next->hwnd) return HRESULT_FROM_WIN32(GetLastError());
-        HRESULT hr=next->init(type);
+        HRESULT hr=next->init(type,type==D3D_DRIVER_TYPE_HARDWARE?adapter:nullptr);
         if(FAILED(hr)) {
             DestroyWindow(next->hwnd);
             if(type==D3D_DRIVER_TYPE_WARP) return hr;
@@ -371,7 +420,7 @@ GpuInfo Preview::stats() const {
 }
 
 // Integration test only: read the actual composed back buffer before Present.
-bool Preview::verifyPixels() const {
+bool Preview::verifyPixels(bool stereo) const {
     if(!active()) return false;
     auto& r=*renderer;
     r.draw();
@@ -382,6 +431,25 @@ bool Preview::verifyPixels() const {
     desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
     ComPtr<ID3D11Texture2D> staging;
     if(FAILED(r.device->CreateTexture2D(&desc,nullptr,&staging))) return false;
+    if(stereo) {
+        // Default layout at 1.8 m. A 64 mm baseline shifts the left panel's
+        // outer border by 6-7 pixels between eyes at 364 px and 90 degrees.
+        const auto border=[&](float x) {
+            Renderer::drawEye(&r,xoros::Eye{x},r.target.Get(),r.depth.Get(),
+                              {0,0,float(width),float(height),0,1},false,true);
+            r.context->CopyResource(staging.Get(),r.back.Get());
+            D3D11_MAPPED_SUBRESOURCE pixels{};
+            if(FAILED(r.context->Map(staging.Get(),0,D3D11_MAP_READ,0,&pixels))) return -1;
+            auto row=static_cast<const BYTE*>(pixels.pData)+(height/2)*pixels.RowPitch;
+            int column=0;
+            while(column<int(width) && row[4*column+1]<200) ++column;
+            r.context->Unmap(staging.Get(),0);
+            return column;
+        };
+        const int left=border(-.032f),right=border(.032f);
+        r.draw();
+        return std::abs(left-48)<=1 && std::abs(right-41)<=1 && std::abs(left-right-7)<=1;
+    }
     r.context->CopyResource(staging.Get(),r.back.Get());
     D3D11_MAPPED_SUBRESOURCE map{};
     if(FAILED(r.context->Map(staging.Get(),0,D3D11_MAP_READ,0,&map))) return false;

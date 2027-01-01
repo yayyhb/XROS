@@ -48,7 +48,22 @@ if(WIN32)
         else()
             set(arch x86)
         endif()
-        add_executable(xoros_host WIN32 src/host.cpp src/preview.cpp)
+        set(OPENXR_ROOT "${CMAKE_SOURCE_DIR}/build/openxr" CACHE PATH "Extracted OpenXR NuGet package")
+        set(xr_arch "${arch}")
+        if(arch STREQUAL "x86")
+            set(xr_arch win32)
+        endif()
+        set(xr_native "${OPENXR_ROOT}/native/${xr_arch}")
+        if(NOT EXISTS "${xr_native}/lib/openxr_loader.lib")
+            message(FATAL_ERROR "Run prepare-openxr.cmd or use -DXOROS_WEB_HOST=OFF")
+        endif()
+        add_executable(xoros_host WIN32 src/host.cpp src/preview.cpp src/xr_session.cpp)
+        target_include_directories(xoros_host SYSTEM PRIVATE "${OPENXR_ROOT}/include")
+        target_link_libraries(xoros_host PRIVATE "${xr_native}/lib/openxr_loader.lib")
+        add_executable(xr_test tests/xr_runtime.cpp src/xr_session.cpp)
+        target_include_directories(xr_test SYSTEM PRIVATE "${OPENXR_ROOT}/include")
+        target_link_libraries(xr_test PRIVATE xoros d3d11 dxgi uuid)
+        add_test(NAME xr_session COMMAND xr_test)
         set_target_properties(xoros_host PROPERTIES OUTPUT_NAME xoros)
         target_include_directories(xoros_host PRIVATE "${generated}")
         target_include_directories(xoros_host SYSTEM PRIVATE "${native}/include")
@@ -58,6 +73,7 @@ if(WIN32)
         target_link_libraries(xoros_host PRIVATE xoros d3d11 $<IF:$<BOOL:${MINGW}>,d3dcompiler_47,d3dcompiler> dxgi crypt32 shlwapi psapi ole32 uuid user32
             "${native}/${arch}/WebView2Loader.dll.lib")
         add_custom_target(xoros_assets ALL
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${xr_native}/bin/openxr_loader.dll" "$<TARGET_FILE_DIR:xoros_host>"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/web" "$<TARGET_FILE_DIR:xoros_host>/web"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${generated}/volume.generated.js" "$<TARGET_FILE_DIR:xoros_host>/web/volume.generated.js"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${generated}/sign.generated.js" "$<TARGET_FILE_DIR:xoros_host>/web/sign.generated.js"

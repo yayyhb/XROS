@@ -92,6 +92,7 @@ xoros-sign{display:block}
 #roomTools{background:var(--panel);padding:16px 20px;margin-bottom:12px;border:1px solid var(--line);border-radius:16px}
 #roomTools small{color:#acbdd2}
 #roomReadout{margin-right:auto}
+#xrStatus:not([hidden]){display:block;color:var(--accent);margin-top:10px;font-size:14px}
 #poseFields:not([hidden]),#cameraFields:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 18px;margin:12px 0}
 #cameraHelp,#layoutNote{font-size:14px;color:#acbdd2}
 #cameraHelp{margin:0 0 14px}

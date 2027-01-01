@@ -214,6 +214,13 @@ function connectPreview(cache) {
         fields[index].control.dispatchEvent(new Event('input'));
       });
       check((await room(()=>modeButton.click())).active);
+      check((await waitFor(()=>send('gpu:stereo'),data=>data?.type==='pixels')).ok);
+      if(mode==='open') {
+        const xr=document.getElementById('roomXR');
+        const result=await waitFor(()=>xr.click(),data=>data?.type==='xr');
+        check(!result.active && ['test','runtime'].includes(result.state) && !xr.disabled);
+        if(result.state==='runtime') check(!document.getElementById('xrStatus').hidden);
+      }
       await edit(0,0);
       const turned=await edit(3,25);
       check(turned.poses[0][3]===25 && turned.poses[1][3]===0);

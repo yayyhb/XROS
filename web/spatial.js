@@ -275,10 +275,44 @@
   });
   new ResizeObserver(project).observe(desk);
   if(host) {
+    const xr=get('roomXR'),status=get('xrStatus');
+    let connected=false;
+    const messages={
+      idle:'',test:'',waiting:'OpenXR · Warte auf die Freigabe der Brille …',
+      active:'OpenXR · Stereo aktiv. Die Kopfbewegung steuert den Blick in der Brille.',
+      tracking:'OpenXR · Warte auf gültige Kopfposition und Blickrichtung …',
+      runtime:'Keine aktive OpenXR-Laufzeit gefunden. Die Monitorvorschau bleibt verfügbar.',
+      headset:'Keine kompatible Brille gefunden. Brille verbinden und XR erneut starten.',
+      init:'OpenXR konnte nicht initialisiert werden.',
+      d3d:'Die OpenXR-Laufzeit bietet keine passende Direct3D-11-Anbindung.',
+      adapter:'Grafikkarte nicht kompatibel. Direct3D schließen und XR direkt starten.',
+      stereo:'Die Brille bietet keine unterstützte Stereoansicht.',
+      session:'Die OpenXR-Sitzung konnte nicht eingerichtet werden.',
+      format:'Kein kompatibles Farbformat für die Brille gefunden.',
+      output:'Die Bildpuffer der Brille konnten nicht angelegt werden.',
+      preview:'Die Direct3D-Vorschau konnte nicht geöffnet werden.',
+      lost:'OpenXR-Verbindung unterbrochen. XR kann erneut gestartet werden.'
+    };
+    function showXR(active,state) {
+      connected=active;
+      xr.disabled=false;
+      xr.textContent=active?'XR beenden':'XR starten';
+      status.textContent=messages[state]??messages.init;
+      status.hidden=!status.textContent;
+    }
+    xr.hidden=false;
+    xr.addEventListener('lumen-action',()=>{
+      xr.disabled=true;
+      status.hidden=false;
+      status.textContent=connected?'OpenXR wird beendet …':'Suche OpenXR-Brille …';
+      host.postMessage(connected?'xr:stop':'xr:start');
+    });
     native.hidden=false;
     native.addEventListener('lumen-action',()=>get('showGraphics').click());
     host.addEventListener('message',({data})=>{
+      if(data?.type==='xr') showXR(Boolean(data.active),data.state);
       if(data?.type==='graphics') {
+        if(!data.active) showXR(false,'idle');
         native.textContent=data.active?'Direct3D schließen':'Direct3D öffnen';
       }
       if(data?.type!=='room') return;

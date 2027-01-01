@@ -39,13 +39,16 @@ struct Surface {
     float yaw=0; // Degrees. Positive turns the right edge away from the viewer.
     struct Clip { float x,y,z,w; };
     float height() const { return width * 9 / 16; }
-    // 90 degree horizontal field of view, 2:1 viewport, near plane at 10 cm.
-    Clip corner(int index,const Camera& camera={}) const {
+    Camera::ViewPoint worldCorner(int index) const {
         const float radians=yaw*0.01745329252f;
         const float u=(index&1 ? .5f : -.5f)*width;
         const float v=(index&2 ? -.5f : .5f)*height();
         const float depth=distance+u*std::sin(radians);
-        const auto p=camera.toView({centre.x+u*std::cos(radians),centre.y+v,depth});
+        return {centre.x+u*std::cos(radians),centre.y+v,depth};
+    }
+    // 90 degree horizontal field of view, 2:1 viewport, near plane at 10 cm.
+    Clip corner(int index,const Camera& camera={}) const {
+        const auto p=camera.toView(worldCorner(index));
         return {p.x,2*p.y,p.z-.1f,p.z};
     }
     bool contains(Point p) const {

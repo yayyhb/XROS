@@ -103,6 +103,14 @@ HRESULT navigation(ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* args
     return args->put_Cancel(!allowed);
 }
 
+HRESULT reportXR(ICoreWebView2* sender,const wchar_t* state) {
+    // Only fixed internal status codes cross the bridge.
+    wchar_t response[128];
+    swprintf(response,128,L"{\"type\":\"xr\",\"active\":%d,\"state\":\"%ls\"}",
+             int(preview.hasXR()),state);
+    return sender->PostWebMessageAsJson(response);
+}
+
 HRESULT reportGraphics(ICoreWebView2* sender,HRESULT hr=S_OK,int ack=-1) {
     const auto g=preview.stats();
     wchar_t response[480];
@@ -192,9 +200,25 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
         if(FAILED(hr)) closePreview();
         return reportGraphics(sender,hr);
     }
+    if(command==L"xr:stop") {
+        preview.stopXR();
+        return reportXR(sender,L"idle");
+    }
+    if(command==L"xr:start") {
+        if(!spatial) return reportXR(sender,L"idle");
+        if(testing && !wcsstr(GetCommandLineW(),L" --expect-no-xr")) return reportXR(sender,L"test");
+        const auto status=preview.startXR(window,workspace,testing);
+        if(!preview.active()) closePreview();
+        reportGraphics(sender);
+        return reportXR(sender,status);
+    }
     if(command.starts_with(L"room:")) {
         if(command==L"room:on") spatial=true;
-        if(command==L"room:off") spatial=false;
+        if(command==L"room:off") {
+            spatial=false;
+            preview.stopXR();
+            reportXR(sender,L"idle");
+        }
         if(command==L"room:reset") workspace.resetPanels();
         if(command.starts_with(L"room:camera ") && command.size()<80) {
             std::wistringstream input(command.substr(12));
@@ -247,9 +271,9 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
         if(FAILED(hr)) closePreview();
         return reportGraphics(sender,hr,slot);
     }
-    if(testing && command==L"gpu:verify") {
+    if(testing && (command==L"gpu:verify" || command==L"gpu:stereo")) {
         const auto info=preview.stats();
-        const bool ok=preview.verifyPixels();
+        const bool ok=preview.verifyPixels(command==L"gpu:stereo");
         if(ok && info.warp) verifiedSoftware=true;
         if(ok && !info.warp && info.measured) verifiedHardware=true;
         return sender->PostWebMessageAsJson(ok?L"{\"type\":\"pixels\",\"ok\":true}":L"{\"type\":\"pixels\",\"ok\":false}");
@@ -380,9 +404,18 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int show) {
     HRESULT hr=CreateCoreWebView2EnvironmentWithOptions(nullptr,profile.c_str(),nullptr,&completion);
     if(FAILED(hr)) fail(L"WebView2 Runtime starten",hr);
     MSG msg{};
-    while(GetMessageW(&msg,nullptr,0,0)>0) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+    // The D3D immediate context stays on the UI thread. xrWaitFrame paces
+    // active sessions. While waiting for READY, only poll events at 20 Hz.
+    for(;;) {
+        if(!preview.renderingXR())
+            MsgWaitForMultipleObjectsEx(0,nullptr,preview.hasXR()?50:INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        for(int i=0;i<32 && PeekMessageW(&msg,nullptr,0,0,PM_REMOVE);++i) {
+            if(msg.message==WM_QUIT) break;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if(msg.message==WM_QUIT) break;
+        if(const auto state=preview.tickXR();state && view) reportXR(view,state);
     }
     CoUninitialize();
     return testing ? result : 0;

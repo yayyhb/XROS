@@ -13,6 +13,20 @@ Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. 
 3. **Den Raum frei gestalten.** Jede Fläche lässt sich frei positionieren, drehen, skalieren und bei Bedarf an einer Wand ausrichten. Automatische Anordnung bleibt optional.
 4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus Lumen zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
 
+## Phase 6 · OpenXR unter Windows
+
+Im [Windows-Host](build/xoros.exe) **Komponenten → Raumansicht → XR starten** wählen. Lumen fragt beim Start die aktive OpenXR-Laufzeit nach einer Brille und der benötigten Grafikkarte. Die Direct3D-Vorschau öffnet sich mit. Fehlt die Laufzeit oder die Brille, erscheint eine Meldung und die Monitoransicht bleibt bedienbar. Bei einem Grafikkartenkonflikt zuerst die Direct3D-Vorschau schließen und dann direkt „XR starten“ wählen.
+
+Die Brille zeigt die zwei räumlichen Flächen mit ihren aktuellen SVG-Balken. Die HTML-Bedienung bleibt am PC. Position, Drehung, Größe und SVG-Änderungen werden für beide Augen übernommen. Für die Brille gelten die gemeldeten Augenpositionen und Sichtfelder im lokalen OpenXR-Bezugsraum. Die Kameraregler wirken nur am Monitor. Ein gültiges Bild erfordert Position und Orientierung für beide Augen. **XR beenden** lässt die Monitorvorschau offen. Das Schließen der Vorschau oder Verlassen der Raumansicht beendet auch die XR-Sitzung.
+
+Voraussetzungen für die Brille sind eine aktive OpenXR-Laufzeit mit Direct3D 11, zwei primäre Stereoansichten und ein kompatibles RGBA8- oder BGRA8-Format. Die Monitoransicht funktioniert auch ohne installierte XR-Laufzeit. Handtracking, die Aufnahme von PC-Fenstern und eine automatische Erkennung realer Wände stehen noch aus.
+
+### Tests und Hardwareabnahme
+
+- `build\xr-test.exe` simuliert eine OpenXR-Laufzeit mit echten D3D11-Bildpuffern auf WARP. Geprüft werden beide Augen, Trackingausfall, übersprungene Bilder, Stopp, Wiederanlauf und ein Verbindungsabbruch beim zweiten Auge.
+- `build\xoros.exe --self-test --require-hardware` prüft zusätzlich zur Softwaredarstellung die PC-Grafikkarte. Mit zwei simulierten Augen bei 64 mm Abstand wird der Pixelversatz einer 1,8 m entfernten Fläche geprüft. Der Test startet keine Sitzung auf einer Brille. Der zusätzliche Schalter `--expect-no-xr` prüft auf einem Rechner ohne aktive Laufzeit die entsprechende Fehlermeldung.
+- **Hardwareabnahme offen.** An einer Brille prüfen, ob beide Flächen beim Drehen und Verschieben des Kopfes im Raum bleiben. Die Balken am PC ändern, die Brille absetzen und wieder aufsetzen, die Verbindung trennen und erneut starten. Ergebnisse pro Gerät in der [Roadmap](docs/roadmap.md) festhalten.
+
 ## Phase 5 · Räumlicher Fenstermanager am Monitor
 
 Im [Elementstudio unter Komponenten](web/index.html#components) **Raumansicht** wählen. Über „Links“ und „Rechts“ lässt sich auch ein verdecktes Fenster auswählen. An der Titelleiste ziehen oder die Pfeiltasten verwenden. Die fünf Regler steuern horizontale Position, Höhe, Abstand vom Blickpunkt, Drehung um die Hochachse und Breite. Die Fenster behalten das Seitenverhältnis 16 zu 9.
@@ -21,7 +35,7 @@ Im [Elementstudio unter Komponenten](web/index.html#components) **Raumansicht** 
 
 „Anordnung speichern“ sichert lokal beide Fensterpositionen, Abstände, Drehungen, Breiten und die Auswahl. „Anordnung laden“ holt diesen Stand zurück. „Fenster anordnen“ setzt nur die aktuelle Anordnung zurück. Die Inhaltswerte wie Balkenfarbe oder Füllstand bleiben davon unabhängig.
 
-In der Windows-App öffnet **Direct3D öffnen** eine zweite Ansicht mit den beiden perspektivisch projizierten SVG-Balken. HTML-Bedienelemente bleiben im Hauptfenster. Der Browser kann dieselbe Anordnung ohne C++-Host simulieren. Die bewegliche Kamera simuliert einen einzelnen Blickpunkt. Headset- und Handtracking sind noch offen.
+In der Windows-App öffnet **Direct3D öffnen** eine zweite Ansicht mit den beiden perspektivisch projizierten SVG-Balken. HTML-Bedienelemente bleiben im Hauptfenster. Der Browser kann dieselbe Anordnung ohne C++-Host simulieren. Die bewegliche Kamera simuliert einen einzelnen Blickpunkt.
 
 ## Phase 4 · Lumen-Komponenten
 
@@ -65,14 +79,14 @@ Der [Host](src/host.cpp) akzeptiert von der lokalen Startseite die Nachrichten `
 
 ### Build und Test unter Windows x64
 
-Die [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) muss vorhanden sein. Für den direkten Build wird Zig als C++-Compiler benötigt. Getestet mit Zig 0.14.1 im Verzeichnis `build\zig-x86_64-windows-0.14.1`, alternativ wird zig.exe aus dem Suchpfad verwendet. Die CMD-Datei lädt das [WebView2-SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) einmalig, prüft SHA-256, baut die EXE und führt den Kerntest aus.
+Die [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) muss vorhanden sein. Für den direkten Build wird Zig als C++-Compiler benötigt. Getestet mit Zig 0.14.1 im Verzeichnis `build\zig-x86_64-windows-0.14.1`, alternativ wird zig.exe aus dem Suchpfad verwendet. Die CMD-Datei lädt das [WebView2-SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) und das [OpenXR-Paket](https://www.nuget.org/packages/OpenXR/1.1.47) einmalig, prüft die SHA-256-Werte, baut die EXE und führt die Kern- und Sitzungstests aus.
 
 ```powershell
 .\build-host.cmd
 Start-Process .\build\xoros.exe -ArgumentList '--self-test' -Wait -PassThru | Select-Object ExitCode
 ```
 
-Der unsichtbare Integrationstest prüft die Startmaße, Vergrößern, Verkleinern, erneutes Vergrößern und Zurücksetzen. Exitcode 0 bedeutet Erfolg. Für den normalen Start die EXE ohne Argument öffnen. Der Ordner `web` und `WebView2Loader.dll` müssen neben der EXE bleiben. Nach Änderungen an den Webdateien erneut bauen.
+Der unsichtbare Integrationstest prüft unter anderem die Startmaße, Vergrößern, Verkleinern und Zurücksetzen. Exitcode 0 bedeutet Erfolg. Für den normalen Start die EXE ohne Argument öffnen. Der Ordner `web`, `WebView2Loader.dll` und `openxr_loader.dll` müssen neben der EXE bleiben. Nach Änderungen an den Webdateien erneut bauen.
 
 Der Windows-Host verwendet eine eingebettete WebView2-Ansicht. Offscreen-Rendering für XR, Handtracking und Hosts für andere Betriebssysteme sind offen.
 
@@ -94,13 +108,14 @@ Eine Person setzt die Brille auf, sieht den eigenen Schreibtisch und platziert z
 
 Die Windows-Demo simuliert eine Wand mit zwei 16:9-Flächen. Mit der Maus ziehen, per Mausrad die fokussierte Fläche skalieren, mit Esc den Griff abbrechen und mit R die Anordnung zurücksetzen. Die Uhr läuft während des Ziehens weiter. Die zweite Fläche zeigt statischen Beispieltext.
 
-Der [Kern](include/xoros/workspace.hpp) verarbeitet Wandkoordinaten in Metern. Die [Windows-Demo](src/demo.cpp) übersetzt Mauspositionen in diese Koordinaten. Echte Fensteraufnahme, OpenXR und Handtracking stehen noch aus.
+Der [Kern](include/xoros/workspace.hpp) verarbeitet Wandkoordinaten in Metern. Die separate [Windows-Demo](src/demo.cpp) übersetzt Mauspositionen in diese Koordinaten. OpenXR ist im WebView2-Host integriert.
 
 Für den Build mit CMake ab 3.20 und C++20-Compiler im Projektordner ausführen.
 
 ```powershell
 # Nur unter Windows vor der ersten Konfiguration
 .\prepare-webview.cmd
+.\prepare-openxr.cmd
 cmake -S . -B build/cmake
 cmake --build build/cmake --config Release
 ctest --test-dir build/cmake -C Release --output-on-failure
