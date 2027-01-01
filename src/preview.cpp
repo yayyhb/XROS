@@ -36,7 +36,7 @@ Vertex vs(uint id:SV_VertexID) {
 Texture2D image:register(t0);
 SamplerState linearClamp:register(s0);
 float4 ps(Vertex v):SV_TARGET { return image.Sample(linearClamp,v.uv); }
-cbuffer Layout : register(b0) { float4 corners[4]; float4 accent; float4 outputFlags; };
+cbuffer Layout : register(b0) { float4 corners[4]; float4 accent; float4 outputFlags; float4 pointers; };
 Vertex panelVS(uint id:SV_VertexID) {
     Vertex v;
     v.position=corners[id];
@@ -46,7 +46,17 @@ Vertex panelVS(uint id:SV_VertexID) {
 float4 panelColor(Vertex v) {
     float2 uv=v.uv;
     float2 edge=min(uv,1-uv);
+    if(outputFlags.y>0) {
+        float2 metric=float2(1.777778,1);
+        float d=min(length((uv-pointers.xy)*metric),length((uv-pointers.zw)*metric));
+        if(d<.024) return d<.016 ? float4(1,1,1,1) : float4(.04,.06,.10,1);
+    }
     if(min(edge.x*1.777778,edge.y)<.022) return accent;
+    if(outputFlags.y>0 && edge.x<=.10) {
+        // Diagonal corner marks resize. Side handles rotate about the vertical axis.
+        if(edge.y<=.16 && abs(edge.x*1.777778+edge.y-.18)<.014) return accent;
+        if(abs(uv.y-.5)<=.12 && abs(edge.x-.05)<.009) return accent;
+    }
     if(uv.y<.19) return float4(.14,.21,.30,1);
     float2 bar=(uv-float2(.06,.384))/float2(.88,.232);
     if(all(bar>=0) && all(bar<=1)) return image.SampleLevel(linearClamp,bar,0);
@@ -76,7 +86,9 @@ struct Renderer {
     ComPtr<ID3D11SamplerState> sampler;
     bool spatial=false;
     xoros::Workspace workspace;
-    struct Layout {xoros::Surface::Clip corners[4];float accent[4],outputFlags[4];};
+    xoros::Gestures gestures;
+    bool sampled=false,committed=false;
+    struct Layout {xoros::Surface::Clip corners[4];float accent[4],outputFlags[4],pointers[4];};
     ComPtr<ID3D11Buffer> layout;
     ComPtr<ID3D11VertexShader> panelVS;
     ComPtr<ID3D11PixelShader> panelPS;
@@ -155,6 +167,12 @@ struct Renderer {
         if(FAILED(hr)) return hr;
         return device->CreateDepthStencilView(texture.Get(),nullptr,&depth);
     }
+    static void input(void* renderer,const xoros::HandFrame& frame) {
+        auto& r=*static_cast<Renderer*>(renderer);
+        r.sampled=true;
+        const unsigned visible=(r.slots[1]?1u:0u)|(r.slots[2]?2u:0u);
+        r.committed=r.gestures.update(r.workspace,frame,visible);
+    }
     static void drawEye(void* renderer,const xoros::Eye& eye,ID3D11RenderTargetView* color,
                         ID3D11DepthStencilView* z,D3D11_VIEWPORT viewport,bool srgb,bool opaque) {
         auto& r=*static_cast<Renderer*>(renderer);
@@ -175,15 +193,31 @@ struct Renderer {
         context->PSSetSamplers(0,1,sampler.GetAddressOf());
         for(int i:{workspace.focused(),1-workspace.focused()}) {
             if(!slots[i+1]) continue;
-            const auto pose=workspace.view(i);
+            const bool showHands=eye && sampled;
+            const auto pose=showHands?gestures.view(workspace,i):workspace.view(i);
             Layout data{};
             for(int j=0;j<4;++j)
                 data.corners[j]=eye?eye->project(pose.worldCorner(j)):pose.corner(j,workspace.camera());
             data.outputFlags[0]=srgb?1.f:0.f;
+            if(showHands && (gestures.hovered(i) || gestures.grabbed()==i)) {
+                data.outputFlags[1]=1;
+                for(int hand=0;hand<2;++hand) {
+                    const auto point=gestures.pointer(i,hand);
+                    data.pointers[2*hand]=point.x;
+                    data.pointers[2*hand+1]=point.y;
+                }
+            }
             data.accent[0]=i?.65f:.46f;
             data.accent[1]=i?.57f:.96f;
             data.accent[2]=i?1.f:.82f;
             data.accent[3]=1;
+            if(showHands && gestures.grabbed()==i) {
+                data.accent[0]=gestures.twoHands()?.2f:1.f;
+                data.accent[1]=.78f;
+                data.accent[2]=gestures.twoHands()?1.f:.22f;
+            } else if(showHands && gestures.hovered(i)) {
+                data.accent[0]=data.accent[1]=data.accent[2]=1;
+            }
             context->UpdateSubresource(layout.Get(),0,nullptr,&data,0,0);
             context->PSSetShaderResources(0,1,slots[i+1]->resource.GetAddressOf());
             context->Draw(4,0);
@@ -251,8 +285,12 @@ LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 bool Preview::active() const { return bool(renderer); }
 bool Preview::hasXR() const { return active() && renderer->xr; }
 bool Preview::renderingXR() const { return hasXR() && renderer->xr->rendering(); }
+int Preview::handCount() const { return hasXR()?renderer->xr->handCount():0; }
 void Preview::stopXR() {
-    if(active()) renderer->xr.reset();
+    if(!active()) return;
+    renderer->gestures.cancel();
+    renderer->sampled=false;
+    renderer->xr.reset();
 }
 const wchar_t* Preview::startXR(HWND owner,const xoros::Workspace& workspace,bool probeOnly) {
     if(hasXR()) return renderer->xr->status();
@@ -270,20 +308,30 @@ const wchar_t* Preview::startXR(HWND owner,const xoros::Workspace& workspace,boo
     renderer->xr=std::move(xr);
     return renderer->xr->status();
 }
-const wchar_t* Preview::tickXR() {
+const wchar_t* Preview::tickXR(xoros::Workspace& room,bool& changed) {
+    changed=false;
     if(!hasXR()) return nullptr;
-    auto& xr=*renderer->xr;
+    auto& r=*renderer;
+    auto& xr=*r.xr;
     const std::wstring_view before=xr.status();
-    if(!xr.tick(renderer.get(),Renderer::drawEye)) {
+    r.sampled=r.committed=false;
+    if(!xr.tick(renderer.get(),Renderer::drawEye,Renderer::input)) {
         const bool ended=std::wstring_view(xr.status())==L"idle";
+        r.workspace=room;
         stopXR();
         return ended?L"idle":L"lost";
+    }
+    if(!r.sampled) r.gestures.cancel();
+    if(r.committed) {
+        room=r.workspace;
+        changed=true;
     }
     return before==xr.status()?nullptr:xr.status();
 }
 HRESULT Preview::layout(bool spatial,const xoros::Workspace& workspace) {
     if(!active()) return S_OK;
     if(!spatial) stopXR();
+    renderer->gestures.cancel();
     renderer->workspace=workspace;
     renderer->spatial=spatial;
     return renderer->present();
@@ -346,6 +394,7 @@ HRESULT Preview::update(unsigned slot,std::wstring_view encoded,const BYTE* shar
     auto& r=*renderer;
     auto& current=r.slots[slot];
     if(encoded.empty() && !shared) {
+        if(slot && r.gestures.grabbed()==int(slot)-1) r.gestures.cancel();
         if(!slot) {r.rate=0;r.phase=0;KillTimer(r.hwnd,animationTimer);}
         current.reset();
         return r.present();
@@ -434,7 +483,7 @@ bool Preview::verifyPixels(bool stereo) const {
     if(stereo) {
         // Default layout at 1.8 m. A 64 mm baseline shifts the left panel's
         // outer border by 6-7 pixels between eyes at 364 px and 90 degrees.
-        const auto border=[&](float x) {
+        const auto border=[&](float x,int red,int blue) {
             Renderer::drawEye(&r,xoros::Eye{x},r.target.Get(),r.depth.Get(),
                               {0,0,float(width),float(height),0,1},false,true);
             r.context->CopyResource(staging.Get(),r.back.Get());
@@ -442,13 +491,36 @@ bool Preview::verifyPixels(bool stereo) const {
             if(FAILED(r.context->Map(staging.Get(),0,D3D11_MAP_READ,0,&pixels))) return -1;
             auto row=static_cast<const BYTE*>(pixels.pData)+(height/2)*pixels.RowPitch;
             int column=0;
-            while(column<int(width) && row[4*column+1]<200) ++column;
+            while(column<int(width) && row[4*column+1]<190) ++column;
+            if(column==int(width) || std::abs(int(row[4*column])-red)>2 ||
+               std::abs(int(row[4*column+2])-blue)>2) column=-1;
             r.context->Unmap(staging.Get(),0);
             return column;
         };
-        const int left=border(-.032f),right=border(.032f);
+        const int left=border(-.032f,117,209),right=border(.032f,117,209);
+        // Feed the same input callback as the runtime. Check the white hover,
+        // amber drag, blue two-hand highlight and rollback in actual pixels.
+        xoros::HandFrame frame;
+        const auto pinch=[](float x,float gap) {
+            return xoros::HandSample{{x,-gap/2,.5f},{x,gap/2,.5f},true};
+        };
+        frame.hands={pinch(-.28f,.05f),pinch(-.12f,.05f)};
+        Renderer::input(&r,frame);
+        const bool hover=border(-.032f,255,255)==left;
+        frame.hands[0]=pinch(-.28f,.01f);
+        Renderer::input(&r,frame);
+        frame.hands[0]=pinch(-.23f,.01f);
+        Renderer::input(&r,frame);
+        const int moved=border(-.032f,255,56);
+        frame.hands[1]=pinch(-.12f,.01f);
+        Renderer::input(&r,frame);
+        const bool paired=border(-.032f,51,255)==moved;
+        Renderer::input(&r,{});
+        const bool restored=border(-.032f,117,209)==left && !r.committed;
+        r.sampled=false;
         r.draw();
-        return std::abs(left-48)<=1 && std::abs(right-41)<=1 && std::abs(left-right-7)<=1;
+        return std::abs(left-48)<=1 && std::abs(right-41)<=1 && std::abs(left-right-7)<=1 &&
+               hover && std::abs(moved-left-18)<=1 && paired && restored;
     }
     r.context->CopyResource(staging.Get(),r.back.Get());
     D3D11_MAPPED_SUBRESOURCE map{};

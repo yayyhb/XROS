@@ -106,8 +106,8 @@ HRESULT navigation(ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* args
 HRESULT reportXR(ICoreWebView2* sender,const wchar_t* state) {
     // Only fixed internal status codes cross the bridge.
     wchar_t response[128];
-    swprintf(response,128,L"{\"type\":\"xr\",\"active\":%d,\"state\":\"%ls\"}",
-             int(preview.hasXR()),state);
+    swprintf(response,128,L"{\"type\":\"xr\",\"active\":%d,\"hands\":%d,\"state\":\"%ls\"}",
+             int(preview.hasXR()),preview.handCount(),state);
     return sender->PostWebMessageAsJson(response);
 }
 
@@ -415,7 +415,9 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int show) {
             DispatchMessageW(&msg);
         }
         if(msg.message==WM_QUIT) break;
-        if(const auto state=preview.tickXR();state && view) reportXR(view,state);
+        bool changed=false;
+        if(const auto state=preview.tickXR(workspace,changed);state && view) reportXR(view,state);
+        if(changed && view) reportRoom(view);
     }
     CoUninitialize();
     return testing ? result : 0;

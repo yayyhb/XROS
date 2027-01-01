@@ -279,7 +279,7 @@
     let connected=false;
     const messages={
       idle:'',test:'',waiting:'OpenXR · Warte auf die Freigabe der Brille …',
-      active:'OpenXR · Stereo aktiv. Die Kopfbewegung steuert den Blick in der Brille.',
+      active:'OpenXR · Stereo aktiv.',
       tracking:'OpenXR · Warte auf gültige Kopfposition und Blickrichtung …',
       runtime:'Keine aktive OpenXR-Laufzeit gefunden. Die Monitorvorschau bleibt verfügbar.',
       headset:'Keine kompatible Brille gefunden. Brille verbinden und XR erneut starten.',
@@ -293,11 +293,17 @@
       preview:'Die Direct3D-Vorschau konnte nicht geöffnet werden.',
       lost:'OpenXR-Verbindung unterbrochen. XR kann erneut gestartet werden.'
     };
-    function showXR(active,state) {
+    function showXR(active,state,hands=0) {
       connected=active;
       xr.disabled=false;
       xr.textContent=active?'XR beenden':'XR starten';
       status.textContent=messages[state]??messages.init;
+      if(state==='active') {
+        status.textContent+=hands
+          ? ' Auf eine Fläche zeigen, bis der Rahmen weiß wird. Daumen und Zeigefinger schließen und zum Bestätigen öffnen. In der Mitte verschieben, an einer Ecke skalieren, am Seitengriff vor oder zurück bewegen zum Drehen.'
+          : ' Handtracking nicht verfügbar. Flächen am PC anordnen.';
+        if(hands===2) status.textContent+=' Mit beiden Händen dieselbe Fläche greifen, um sie zu skalieren und zu drehen.';
+      }
       status.hidden=!status.textContent;
     }
     xr.hidden=false;
@@ -310,7 +316,7 @@
     native.hidden=false;
     native.addEventListener('lumen-action',()=>get('showGraphics').click());
     host.addEventListener('message',({data})=>{
-      if(data?.type==='xr') showXR(Boolean(data.active),data.state);
+      if(data?.type==='xr') showXR(Boolean(data.active),data.state,data.hands);
       if(data?.type==='graphics') {
         if(!data.active) showXR(false,'idle');
         native.textContent=data.active?'Direct3D schließen':'Direct3D öffnen';

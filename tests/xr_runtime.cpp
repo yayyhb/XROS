@@ -18,6 +18,37 @@ XrSessionState event=XR_SESSION_STATE_UNKNOWN;
 bool visible=true,tracked=true,failSecond=false;
 int created=0,destroyed=0,draws=0,released=0,frames=0,layers=0;
 bool running=false,inFrame=false;
+bool extension=false,supported=false,secondHand=true,validTip=true;
+int sampled=0,freed=0,located=0;
+xoros::HandFrame last;
+void input(void*,const xoros::HandFrame& hands) {
+    last=hands;
+    ++sampled;
+}
+XrResult XRAPI_CALL createTracker(XrSession s,const XrHandTrackerCreateInfoEXT* info,XrHandTrackerEXT* out) {
+    CHECK(s==session && info->handJointSet==XR_HAND_JOINT_SET_DEFAULT_EXT);
+    if(info->hand==XR_HAND_RIGHT_EXT && !secondHand) return XR_ERROR_FEATURE_UNSUPPORTED;
+    *out=info->hand==XR_HAND_LEFT_EXT?XrHandTrackerEXT(4):XrHandTrackerEXT(5);
+    return XR_SUCCESS;
+}
+XrResult XRAPI_CALL destroyTracker(XrHandTrackerEXT) {
+    CHECK(session); ++freed; return XR_SUCCESS;
+}
+XrResult XRAPI_CALL locateTracker(XrHandTrackerEXT tracker,const XrHandJointsLocateInfoEXT* info,
+                                  XrHandJointLocationsEXT* out) {
+    CHECK(inFrame && info->baseSpace==XrSpace(3) && info->time==1234);
+    CHECK(out->jointCount==XR_HAND_JOINT_COUNT_EXT);
+    ++located;
+    out->isActive=XR_TRUE;
+    for(auto id:{XR_HAND_JOINT_THUMB_TIP_EXT,XR_HAND_JOINT_INDEX_TIP_EXT}) {
+        auto& joint=out->jointLocations[id];
+        joint.locationFlags=XR_SPACE_LOCATION_POSITION_VALID_BIT;
+        if(validTip || id==XR_HAND_JOINT_THUMB_TIP_EXT)
+            joint.locationFlags|=XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+        joint.pose.position={tracker==XrHandTrackerEXT(4)?-.2f:.2f,id==XR_HAND_JOINT_THUMB_TIP_EXT?0.f:.05f,-.5f};
+    }
+    return XR_SUCCESS;
+}
 struct Chain {
     ComPtr<ID3D11Texture2D> texture;
     int stage=0;
@@ -39,19 +70,34 @@ void draw(void*,const xoros::Eye& eye,ID3D11RenderTargetView* target,ID3D11Depth
 
 XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(const char*,uint32_t cap,uint32_t* n,
                                                            XrExtensionProperties* out) {
-    *n=1;
+    *n=extension?2:1;
     if(cap) std::strcpy(out->extensionName,XR_KHR_D3D11_ENABLE_EXTENSION_NAME);
+    if(cap && extension) std::strcpy(out[1].extensionName,XR_EXT_HAND_TRACKING_EXTENSION_NAME);
     return XR_SUCCESS;
 }
-XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo*,XrInstance* out) {
+XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo* info,XrInstance* out) {
+    CHECK(info->enabledExtensionCount==(extension?2:1));
+    if(extension) CHECK(!std::strcmp(info->enabledExtensionNames[1],XR_EXT_HAND_TRACKING_EXTENSION_NAME));
     *out=XrInstance(1); return XR_SUCCESS;
+}
+XrResult XRAPI_CALL xrGetSystemProperties(XrInstance,XrSystemId,XrSystemProperties* out) {
+    CHECK(extension && out->next);
+    auto* props=static_cast<XrSystemHandTrackingPropertiesEXT*>(out->next);
+    CHECK(props->type==XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT);
+    props->supportsHandTracking=supported;
+    return XR_SUCCESS;
 }
 XrResult XRAPI_CALL xrGetSystem(XrInstance,const XrSystemGetInfo*,XrSystemId* out) {
     *out=1; return XR_SUCCESS;
 }
 XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance,const char* name,PFN_xrVoidFunction* fn) {
-    CHECK(std::strcmp(name,"xrGetD3D11GraphicsRequirementsKHR")==0);
-    *fn=reinterpret_cast<PFN_xrVoidFunction>(requirements); return XR_SUCCESS;
+    if(!std::strcmp(name,"xrGetD3D11GraphicsRequirementsKHR"))
+        *fn=reinterpret_cast<PFN_xrVoidFunction>(requirements);
+    else if(!std::strcmp(name,"xrCreateHandTrackerEXT")) *fn=reinterpret_cast<PFN_xrVoidFunction>(createTracker);
+    else if(!std::strcmp(name,"xrDestroyHandTrackerEXT")) *fn=reinterpret_cast<PFN_xrVoidFunction>(destroyTracker);
+    else if(!std::strcmp(name,"xrLocateHandJointsEXT")) *fn=reinterpret_cast<PFN_xrVoidFunction>(locateTracker);
+    else return XR_ERROR_FUNCTION_UNSUPPORTED;
+    return XR_SUCCESS;
 }
 XrResult XRAPI_CALL xrEnumerateViewConfigurationViews(XrInstance,XrSystemId,XrViewConfigurationType type,
                                                       uint32_t cap,uint32_t* n,XrViewConfigurationView* out) {
@@ -164,7 +210,7 @@ XrResult XRAPI_CALL xrDestroySwapchain(XrSwapchain chain) {
     reinterpret_cast<Chain*>(chain)->texture.Reset(); ++destroyed; return XR_SUCCESS;
 }
 XrResult XRAPI_CALL xrDestroySpace(XrSpace) { return XR_SUCCESS; }
-XrResult XRAPI_CALL xrDestroySession(XrSession) { session={}; return XR_SUCCESS; }
+XrResult XRAPI_CALL xrDestroySession(XrSession) { running=false; session={}; return XR_SUCCESS; }
 XrResult XRAPI_CALL xrDestroyInstance(XrInstance) { CHECK(!session); return XR_SUCCESS; }
 
 int main() {
@@ -178,6 +224,7 @@ int main() {
     {
         lumen::StereoSession xr;
         CHECK(!xr.discover() && !xr.connect(device.Get()));
+        CHECK(!xr.handCount());
         auto tick=[&](){return xr.tick(nullptr,draw);};
         CHECK(tick() && !xr.rendering() && !frames);
         event=XR_SESSION_STATE_READY;
@@ -195,5 +242,29 @@ int main() {
         CHECK(!tick() && layers==2 && draws==5 && released==5 && frames==5);
     }
     CHECK(destroyed==2 && !session && !inFrame);
+    extension=true;
+    failSecond=false;
+    draws=released=0;
+    for(int count:{0,1,2}) {
+        supported=count>0;
+        secondHand=count==2;
+        sampled=located=0;
+        validTip=true;
+        lumen::StereoSession xr;
+        CHECK(!xr.discover() && !xr.connect(device.Get()) && xr.handCount()==count);
+        auto tick=[&](){return xr.tick(nullptr,draw,input);};
+        event=XR_SESSION_STATE_READY;
+        CHECK(tick() && sampled==0);
+        event=XR_SESSION_STATE_FOCUSED;
+        CHECK(tick() && located==count && sampled==int(count>0));
+        if(!count) continue;
+        CHECK(last.head.x==0 && last.hands[0].tracked && last.hands[0].thumb.z==.5f);
+        CHECK(last.hands[0].thumb.x<0 && last.hands[1].tracked==secondHand);
+        validTip=false;
+        CHECK(tick() && !last.hands[0].tracked && !last.hands[1].tracked);
+        event=XR_SESSION_STATE_VISIBLE;
+        CHECK(tick() && sampled==2 && located==2*count);
+    }
+    CHECK(freed==3 && destroyed==8 && !session);
     std::puts("OpenXR session simulation passed");
 }

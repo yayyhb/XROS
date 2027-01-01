@@ -7,6 +7,7 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 #include <xoros/eye.hpp>
+#include <xoros/gestures.hpp>
 #include <array>
 #include <vector>
 
@@ -27,12 +28,19 @@ class StereoSession {
     XrEnvironmentBlendMode blend{};
     std::array<Output,2> outputs;
     bool running=false, srgb=false;
+    bool handExtension=false, focused=false;
+    XrHandTrackerEXT trackers[2]{};
+    PFN_xrDestroyHandTrackerEXT destroyHand{};
+    PFN_xrLocateHandJointsEXT locateHand{};
+    void setupHands();
+    xoros::HandFrame sampleHands(XrTime time,const XrView* views) const;
     const wchar_t* state=L"waiting";
     bool createOutput(Output&,ID3D11Device*,DXGI_FORMAT,const XrViewConfigurationView&);
     bool events();
 public:
     using Draw=void(*)(void*,const xoros::Eye&,ID3D11RenderTargetView*,
                        ID3D11DepthStencilView*,D3D11_VIEWPORT,bool,bool);
+    using Input=void(*)(void*,const xoros::HandFrame&);
     StereoSession()=default;
     StereoSession(const StereoSession&)=delete;
     StereoSession& operator=(const StereoSession&)=delete;
@@ -41,7 +49,8 @@ public:
     const wchar_t* discover();
     Ptr<IDXGIAdapter> adapter() const;
     const wchar_t* connect(ID3D11Device*);
-    bool tick(void* renderer,Draw draw);
+    bool tick(void* renderer,Draw draw,Input input=nullptr);
+    int handCount() const { return int(bool(trackers[0]))+int(bool(trackers[1])); }
     bool rendering() const { return running; }
     const wchar_t* status() const { return state; }
 };

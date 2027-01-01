@@ -13,13 +13,30 @@ Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. 
 3. **Den Raum frei gestalten.** Jede Fläche lässt sich frei positionieren, drehen, skalieren und bei Bedarf an einer Wand ausrichten. Automatische Anordnung bleibt optional.
 4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus Lumen zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
 
+## Phase 7 · Handgesten
+
+Im [Windows-Host](build/xoros.exe) **Komponenten → Raumansicht → XR starten** wählen. Lumen prüft beim Sitzungsstart, ob die Brille über `XR_EXT_hand_tracking` eine oder beide Hände unterstützt. Ohne diese Funktion bleiben die Monitorsteuerung und die Stereoausgabe nutzbar.
+
+Mit leicht geöffnetem Daumen und Zeigefinger auf eine der zwei SVG-Flächen zielen. Ein weißer Punkt zeigt den Treffer an. Beide Fingerspitzen zusammenführen und halten. Der Rahmen wird gelb.
+
+| Wo greifen? | Bewegung | Wirkung |
+|---|---|---|
+| In der Mitte oder am Titel | Hand seitlich, nach oben oder in die Tiefe bewegen | Fläche verschieben |
+| An einer diagonal markierten Ecke | Vom Zentrum weg oder zum Zentrum hin ziehen | Größe mit festem Seitenverhältnis ändern |
+| Am kurzen Strich in der Mitte eines Seitenrands | Hand vor oder zurück bewegen | Fläche um die Hochachse drehen |
+| Mit beiden Händen auf derselben Fläche | Abstand ändern oder eine Hand nach vorne bewegen | Größe und Drehung gemeinsam ändern. Der Rahmen wird blau |
+
+Zum Bestätigen die Finger öffnen. Die Brille zeigt die Bewegung sofort, die Monitoransicht übernimmt das Ergebnis beim Loslassen. Mit **Anordnung speichern** lässt sich das bestätigte Layout sichern. Bei Trackingverlust verwirft Lumen die laufende Geste. Die Bedienung betrifft bisher die räumlichen Flächen. Eingaben an andere Anwendungen und die Bedienung einzelner HTML-Elemente per Hand sind noch offen.
+
+Die [Gestentests](tests/gestures.cpp) prüfen unter anderem verdeckte Flächen, unterbrochene Gesten und beide Handseiten. Der [OpenXR-Test](tests/xr_runtime.cpp) simuliert null bis zwei Handtracker. Der Grafiktest liest Rahmenfarben und Positionen aus dem Bildpuffer zurück. **Noch an einer echten Brille zu prüfen** sind Zielgenauigkeit, Greifabstände, Zittern und das Verhalten bei verdeckten Fingern. Details stehen in der [Bedienungsanleitung](docs/bedienung.md).
+
 ## Phase 6 · OpenXR unter Windows
 
 Im [Windows-Host](build/xoros.exe) **Komponenten → Raumansicht → XR starten** wählen. Lumen fragt beim Start die aktive OpenXR-Laufzeit nach einer Brille und der benötigten Grafikkarte. Die Direct3D-Vorschau öffnet sich mit. Fehlt die Laufzeit oder die Brille, erscheint eine Meldung und die Monitoransicht bleibt bedienbar. Bei einem Grafikkartenkonflikt zuerst die Direct3D-Vorschau schließen und dann direkt „XR starten“ wählen.
 
 Die Brille zeigt die zwei räumlichen Flächen mit ihren aktuellen SVG-Balken. Die HTML-Bedienung bleibt am PC. Position, Drehung, Größe und SVG-Änderungen werden für beide Augen übernommen. Für die Brille gelten die gemeldeten Augenpositionen und Sichtfelder im lokalen OpenXR-Bezugsraum. Die Kameraregler wirken nur am Monitor. Ein gültiges Bild erfordert Position und Orientierung für beide Augen. **XR beenden** lässt die Monitorvorschau offen. Das Schließen der Vorschau oder Verlassen der Raumansicht beendet auch die XR-Sitzung.
 
-Voraussetzungen für die Brille sind eine aktive OpenXR-Laufzeit mit Direct3D 11, zwei primäre Stereoansichten und ein kompatibles RGBA8- oder BGRA8-Format. Die Monitoransicht funktioniert auch ohne installierte XR-Laufzeit. Handtracking, die Aufnahme von PC-Fenstern und eine automatische Erkennung realer Wände stehen noch aus.
+Voraussetzungen für die Brille sind eine aktive OpenXR-Laufzeit mit Direct3D 11, zwei primäre Stereoansichten und ein kompatibles RGBA8- oder BGRA8-Format. Die Monitoransicht funktioniert auch ohne installierte XR-Laufzeit. Die Aufnahme von PC-Fenstern und eine automatische Erkennung realer Wände stehen noch aus.
 
 ### Tests und Hardwareabnahme
 

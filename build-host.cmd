@@ -18,6 +18,8 @@ copy /y "%sdk%\x64\WebView2Loader.dll" build\ >nul || exit /b 1
 xcopy web build\web\ /E /I /Y >nul || exit /b 1
 "%zig%" c++ -std=c++20 -Iinclude tests/workspace.cpp -o build/test.exe || exit /b 1
 build\test.exe || exit /b 1
+"%zig%" c++ -std=c++20 -Iinclude tests/gestures.cpp -o build/gesture-test.exe || exit /b 1
+build\gesture-test.exe || exit /b 1
 "%zig%" c++ -std=c++20 -Iinclude -isystem build/openxr/include -fms-extensions tests/xr_runtime.cpp src/xr_session.cpp -ld3d11 -ldxgi -luuid -o build/xr-test.exe || exit /b 1
 build\xr-test.exe
 exit /b %errorlevel%

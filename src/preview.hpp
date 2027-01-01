@@ -18,7 +18,8 @@ public:
     void stopXR();
     bool hasXR() const;
     bool renderingXR() const;
-    const wchar_t* tickXR();
+    int handCount() const;
+    const wchar_t* tickXR(xoros::Workspace& room,bool& changed);
     void close();
     bool active() const;
     HRESULT update(unsigned slot, std::wstring_view base64, const BYTE* shared=nullptr);

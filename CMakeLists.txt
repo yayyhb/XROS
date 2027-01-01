@@ -27,6 +27,9 @@ add_test(NAME svg_generator COMMAND ${CMAKE_COMMAND}
 add_executable(workspace_test tests/workspace.cpp)
 target_link_libraries(workspace_test PRIVATE xoros)
 add_test(NAME workspace COMMAND workspace_test)
+add_executable(gesture_test tests/gestures.cpp)
+target_link_libraries(gesture_test PRIVATE xoros)
+add_test(NAME gestures COMMAND gesture_test)
 
 if(WIN32)
     add_executable(xoros_demo WIN32 src/demo.cpp)

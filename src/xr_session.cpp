@@ -14,6 +14,7 @@ bool matches(IDXGIAdapter* adapter,LUID id) {
 }
 
 StereoSession::~StereoSession() {
+    for(auto tracker:trackers) if(tracker) destroyHand(tracker);
     for(auto& out:outputs) {
         out.targets.clear();
         out.depth.Reset();
@@ -31,16 +32,25 @@ const wchar_t* StereoSession::discover() {
     if(XR_FAILED(result)) return L"init";
     std::vector<XrExtensionProperties> extensions(n,{XR_TYPE_EXTENSION_PROPERTIES});
     if(XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr,n,&n,extensions.data()))) return L"init";
-    const char* graphics=XR_KHR_D3D11_ENABLE_EXTENSION_NAME;
-    if(std::none_of(extensions.begin(),extensions.end(),[&](auto& e){
-        return std::strcmp(e.extensionName,graphics)==0;
-    })) return L"d3d";
+    const auto supports=[&](const char* name) {
+        return std::any_of(extensions.begin(),extensions.end(),[&](auto& e){
+            return std::strcmp(e.extensionName,name)==0;
+        });
+    };
+    const char* requested[]={XR_KHR_D3D11_ENABLE_EXTENSION_NAME,XR_EXT_HAND_TRACKING_EXTENSION_NAME};
+    if(!supports(requested[0])) return L"d3d";
+    handExtension=supports(requested[1]);
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
     std::strcpy(info.applicationInfo.applicationName,"Lumen");
     info.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
-    info.enabledExtensionCount=1;
-    info.enabledExtensionNames=&graphics;
+    info.enabledExtensionCount=handExtension?2:1;
+    info.enabledExtensionNames=requested;
     result=xrCreateInstance(&info,&instance);
+    if(result==XR_ERROR_EXTENSION_NOT_PRESENT && handExtension) {
+        handExtension=false;
+        info.enabledExtensionCount=1;
+        result=xrCreateInstance(&info,&instance);
+    }
     if(result==XR_ERROR_RUNTIME_UNAVAILABLE) return L"runtime";
     if(XR_FAILED(result)) return L"init";
     XrSystemGetInfo request{XR_TYPE_SYSTEM_GET_INFO};
@@ -104,9 +114,62 @@ const wchar_t* StereoSession::connect(ID3D11Device* device) {
         if(!srgb && format!=DXGI_FORMAT_R8G8B8A8_UNORM && format!=DXGI_FORMAT_B8G8R8A8_UNORM) continue;
         for(int i=0;i<2;++i)
             if(!createOutput(outputs[i],device,DXGI_FORMAT(format),views[i])) return L"output";
+        if(handExtension) setupHands();
         return nullptr;
     }
     return L"format";
+}
+
+void StereoSession::setupHands() {
+    XrSystemHandTrackingPropertiesEXT support{XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT};
+    XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
+    props.next=&support;
+    if(XR_FAILED(xrGetSystemProperties(instance,system,&props)) || !support.supportsHandTracking) return;
+    const auto load=[&](const char* name,auto& function) {
+        return XR_SUCCEEDED(xrGetInstanceProcAddr(instance,name,
+            reinterpret_cast<PFN_xrVoidFunction*>(&function))) && function;
+    };
+    PFN_xrCreateHandTrackerEXT createHand{};
+    if(!load("xrCreateHandTrackerEXT",createHand) ||
+       !load("xrDestroyHandTrackerEXT",destroyHand) ||
+       !load("xrLocateHandJointsEXT",locateHand)) return;
+    for(int i=0;i<2;++i) {
+        XrHandTrackerCreateInfoEXT info{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
+        info.hand=i?XR_HAND_RIGHT_EXT:XR_HAND_LEFT_EXT;
+        info.handJointSet=XR_HAND_JOINT_SET_DEFAULT_EXT;
+        XrHandTrackerEXT tracker{};
+        if(XR_SUCCEEDED(createHand(session,&info,&tracker))) trackers[i]=tracker;
+    }
+}
+
+xoros::HandFrame StereoSession::sampleHands(XrTime time,const XrView* views) const {
+    xoros::HandFrame frame;
+    const auto& l=views[0].pose.position;
+    const auto& r=views[1].pose.position;
+    frame.head={(l.x+r.x)/2,(l.y+r.y)/2,-(l.z+r.z)/2};
+    XrHandJointsLocateInfoEXT info{XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT};
+    info.baseSpace=space;
+    info.time=time;
+    for(int i=0;i<2;++i) {
+        if(!trackers[i]) continue;
+        XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT]{};
+        XrHandJointLocationsEXT result{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
+        result.jointCount=XR_HAND_JOINT_COUNT_EXT;
+        result.jointLocations=joints;
+        if(locateHand(trackers[i],&info,&result)!=XR_SUCCESS || !result.isActive) continue;
+        const auto tip=[&](XrHandJointEXT id,xoros::Camera::ViewPoint& out) {
+            constexpr auto mask=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+            auto& joint=joints[id];
+            if((joint.locationFlags&mask)!=mask) return false;
+            const auto& p=joint.pose.position;
+            out={p.x,p.y,-p.z};
+            return true;
+        };
+        auto& sample=frame.hands[i];
+        sample.tracked=tip(XR_HAND_JOINT_THUMB_TIP_EXT,sample.thumb) &&
+                       tip(XR_HAND_JOINT_INDEX_TIP_EXT,sample.index);
+    }
+    return frame;
 }
 
 bool StereoSession::createOutput(Output& out,ID3D11Device* device,DXGI_FORMAT format,
@@ -150,6 +213,7 @@ bool StereoSession::events() {
         if(event.type!=XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) continue;
         const auto& change=reinterpret_cast<const XrEventDataSessionStateChanged&>(event);
         if(change.session!=session) continue;
+        focused=change.state==XR_SESSION_STATE_FOCUSED;
         switch(change.state) {
         case XR_SESSION_STATE_READY: {
             XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
@@ -173,7 +237,7 @@ bool StereoSession::events() {
     }
 }
 
-bool StereoSession::tick(void* renderer,Draw draw) {
+bool StereoSession::tick(void* renderer,Draw draw,Input input) {
     if(!events()) return false;
     if(!running) return true;
     XrFrameState frame{XR_TYPE_FRAME_STATE};
@@ -208,15 +272,19 @@ bool StereoSession::tick(void* renderer,Draw draw) {
         constexpr auto valid=XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
         state=L"tracking";
         if(count!=2 || (flags.viewStateFlags&valid)!=valid) return true;
+        xoros::Eye eyes[2];
         for(int i=0;i<2;++i) {
             const auto& pose=views[i].pose;
             const auto& fov=views[i].fov;
             const auto& p=pose.position;
             const auto& q=pose.orientation;
-            xoros::Eye eye{p.x,p.y,p.z,q.x,q.y,q.z,q.w,
+            eyes[i]={p.x,p.y,p.z,q.x,q.y,q.z,q.w,
                 std::tan(fov.angleLeft),std::tan(fov.angleRight),
                 std::tan(fov.angleDown),std::tan(fov.angleUp)};
-            if(!eye.valid()) return true;
+            if(!eyes[i].valid()) return true;
+        }
+        if(input && focused && handCount()) input(renderer,sampleHands(frame.predictedDisplayTime,views));
+        for(int i=0;i<2;++i) {
             auto& out=outputs[i];
             uint32_t index=0;
             XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -225,14 +293,14 @@ bool StereoSession::tick(void* renderer,Draw draw) {
             XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
             if(xrAcquireSwapchainImage(out.chain,&acquire,&index)!=XR_SUCCESS ||
                xrWaitSwapchainImage(out.chain,&ready)!=XR_SUCCESS) return false;
-            draw(renderer,eye,out.targets[index].Get(),out.depth.Get(),
+            draw(renderer,eyes[i],out.targets[index].Get(),out.depth.Get(),
                  {0,0,float(out.extent.width),float(out.extent.height),0,1},
                  srgb,blend==XR_ENVIRONMENT_BLEND_MODE_OPAQUE);
             if(xrReleaseSwapchainImage(out.chain,&release)!=XR_SUCCESS) return false;
             auto& view=projections[i];
             view.type=XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
-            view.pose=pose;
-            view.fov=fov;
+            view.pose=views[i].pose;
+            view.fov=views[i].fov;
             view.subImage.swapchain=out.chain;
             view.subImage.imageRect.extent=out.extent;
         }
