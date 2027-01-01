@@ -1,27 +1,56 @@
-﻿# XOROS
+﻿# Lumen
 
 **Extended Reality Operating System · Der Raum wird zur Arbeitsfläche.**
 
 Im Büro hängt die IDE direkt über dem Schreibtisch. Links laufen drei VMs, rechts stehen Dokumentation und Logs. Mit einer Hand holst du ein Konfigurationsfenster zu dir. Abends wechselst du ins Wohnzimmer und ziehst das Spiel auf Wandgröße. Der Build läuft weiter.
 
-XOROS ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. Eine **Fläche** zeigt eine Quelle wie ein PC-Fenster. Ein **Arbeitsbereich** gruppiert Flächen, etwa für Entwicklung, Administration oder Gaming. Ein **Raum** gibt diesen Arbeitsbereichen einen physischen oder virtuellen Bezugspunkt.
+Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. Eine **Fläche** zeigt eine Quelle wie ein PC-Fenster. Ein **Arbeitsbereich** gruppiert Flächen, etwa für Entwicklung, Administration oder Gaming. Ein **Raum** gibt diesen Arbeitsbereichen einen physischen oder virtuellen Bezugspunkt.
 
 ## Leitlinien in Reihenfolge
 
 1. **Möglichst viele Endgeräte erreichen.** VR, AR und MR teilen dieselben Arbeitsbereiche. Jede Funktion bekommt einen dokumentierten Weg für Geräte mit weniger Sensorik oder eine klare Angabe ihrer Grenzen.
 2. **Ohne VR-Controller bedienen.** Hände steuern die Umgebung. Tastatur und Maus bleiben für Code und präzise Arbeit verfügbar. Auf Geräten ohne Handerkennung prüfen wir alternative Eingaben.
 3. **Den Raum frei gestalten.** Jede Fläche lässt sich frei positionieren, drehen, skalieren und bei Bedarf an einer Wand ausrichten. Automatische Anordnung bleibt optional.
-4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus XOROS zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
+4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus Lumen zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
+
+## Phase 2 · SVG-Vorlagen ausprobieren
+
+Im [Elementstudio](web/index.html#svgLab) oben **SVG** wählen. Das [Raumschild](examples/sign.svg) lässt sich beschriften, verschieben, drehen und skalieren. Schriftart, Stil, Größe, Gewicht und Farben ändern sich direkt in der Vorschau. „Schweben starten“ bewegt das Schild unabhängig von seiner eingestellten Position. „Zurücksetzen“ beendet die Animation und stellt die Vorgaben wieder her.
+
+Beide Balken verwenden [volume.svg](examples/volume.svg). Breite und Farbe lassen sich getrennt ändern. Beide Balken entfernen, um die Anzeige für die Balkenvorlage auf null zu bringen. Einfügen stellt die letzten Werte wieder her. In `build\xoros.exe` setzt die C++-Vorgabe den linken Balken auf 40 Prozent und Orange. Die Regler sind eine Grafikdemo und ändern keine Systemlautstärke.
+
+Der [C++-Generator](tools/svggen.cpp) erzeugt aus jeder SVG und ihrem Schema ([Balken](examples/volume.schema), [Schild](examples/sign.schema)) die C++-Felder und die JavaScript-Vorlagendaten. Der CMD-Build aktualisiert auch die Dateien unter `web/*.generated.js` für den direkten Browserstart. CMake schreibt die generierten Dateien ins Build-Verzeichnis. Nach Änderungen an Vorlage oder Schema neu bauen. Feldwerte ändern sich ohne Neubau.
+
+Der Host-Selbsttest prüft nach den Flächenmaßen auch die SVG-Vorgabe, getrennte Werte, ungültige Eingaben und die Freigabe der letzten Instanz.
+
+## Phase 1 · Elementstudio im Windows-Host
+
+`build\xoros.exe` startet das lokale Elementstudio in WebView2. In der Zeile **Arbeitsfläche 01** ändern „Kleiner“ und „Größer“ die erste Fläche im C++-Arbeitsbereich. Die Miniatur und die Maße in Millimetern folgen der Antwort des Kerns. „Originalgröße“ stellt 1280 × 720 mm wieder her. Die eigenständige GDI-Wandsimulation läuft in einem getrennten Prozess und teilt diesen Zustand nicht.
+
+Der [Host](src/host.cpp) akzeptiert von der lokalen Startseite die Nachrichten `state`, `grow`, `shrink` und `reset`. Das [JavaScript-Modul](web/host.js) empfängt die Maße als JSON. Im normalen Browser bleibt die Host-Steuerung ausgeblendet. Die WebView2-Profile liegen in `%LOCALAPPDATA%\XOROS`.
+
+### Build und Test unter Windows x64
+
+Die [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) muss vorhanden sein. Für den direkten Build wird Zig als C++-Compiler benötigt. Getestet mit Zig 0.14.1 im Verzeichnis `build\zig-x86_64-windows-0.14.1`, alternativ wird zig.exe aus dem Suchpfad verwendet. Die CMD-Datei lädt das [WebView2-SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) einmalig, prüft SHA-256, baut die EXE und führt den Kerntest aus.
+
+```powershell
+.\build-host.cmd
+Start-Process .\build\xoros.exe -ArgumentList '--self-test' -Wait -PassThru | Select-Object ExitCode
+```
+
+Der unsichtbare Integrationstest prüft die Startmaße, Vergrößern, Verkleinern, erneutes Vergrößern und Zurücksetzen. Exitcode 0 bedeutet Erfolg. Für den normalen Start die EXE ohne Argument öffnen. Der Ordner `web` und `WebView2Loader.dll` müssen neben der EXE bleiben. Nach Änderungen an den Webdateien erneut bauen.
+
+Der Windows-Host verwendet eine eingebettete WebView2-Ansicht. Offscreen-Rendering für XR, Handtracking und Hosts für andere Betriebssysteme sind offen.
 
 ## Erster HTML-Prototyp
 
-Das [XOROS-Elementstudio](web/index.html) lokal im Browser öffnen. Es benötigt keinen Server. Text und Typografie lassen sich live ändern. Die JavaScript-Animationen für SVG und Text lassen sich starten, pausieren und im Tempo verändern. Der Elementindex führt zu den Beispielen.
+Das [Lumen-Elementstudio](web/index.html) lokal im Browser öffnen. Es benötigt keinen Server. Text und Typografie lassen sich live ändern. Die JavaScript-Animationen für SVG und Text lassen sich starten, pausieren und im Tempo verändern. Der Elementindex führt zu den Beispielen.
 
 Abnahmekriterium ist mindestens ein Beispiel pro Elementtyp aus dem [HTML-Elementindex](https://html.spec.whatwg.org/multipage/indices.html) und pro HTML-Eingabetyp. Der Katalog umfasst 113 HTML-Elementnamen sowie SVG, MathML und eine eigene Web Component. Die 22 Eingabetypen werden zusätzlich geprüft. Strukturelemente, Metadaten und bedingt sichtbare Elemente werden im jeweiligen Kontext verwendet. Veraltete Tags sind ausgenommen.
 
 Der Zähler prüft die Präsenz im DOM und die Erkennung der Eingabetypen. Er ersetzt keine Funktionsprüfung auf den Zielgeräten. Audio und Video werden lokal erzeugt. Das Video entsteht auf Knopfdruck aus dem Canvas.
 
-HTML, CSS und JavaScript bilden den Rahmen für die einzelnen SVG-Elemente. Die geplante C++-Anbindung soll die Oberfläche mit dem Raum und den Geräten verbinden. Das Elementstudio läuft unabhängig von der Windows-Demo, die noch GDI verwendet.
+HTML, CSS und JavaScript bilden den Rahmen für die einzelnen SVG-Elemente. Die Verbindung mit dem C++-Arbeitsbereich erfolgt im Windows-Host.
 
 ## Erste Demonstration
 
@@ -36,6 +65,8 @@ Der [Kern](include/xoros/workspace.hpp) verarbeitet Wandkoordinaten in Metern. D
 Für den Build mit CMake ab 3.20 und C++20-Compiler im Projektordner ausführen.
 
 ```powershell
+# Nur unter Windows vor der ersten Konfiguration
+.\prepare-webview.cmd
 cmake -S . -B build/cmake
 cmake --build build/cmake --config Release
 ctest --test-dir build/cmake -C Release --output-on-failure
@@ -47,4 +78,3 @@ Der Visual-Studio-Generator legt die Demo unter `build/cmake/Release/xoros_demo.
 - [Architektur und Geräteunterstützung](docs/architektur.md)
 - [SVG-Engine, Vorlagen und Cache](docs/svg-engine.md)
 - [Entwicklungsplan und Abnahmetests](docs/roadmap.md)
-

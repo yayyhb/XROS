@@ -1,8 +1,39 @@
-# SVG-Engine
+﻿# SVG-Engine
+
+## Implementiert in Phase 2
+
+Der [Generator](../tools/svggen.cpp) liest vertrauenswürdige Projektdateien. Pro Variable steht im Schema eine Zeile mit Namen und Typ. Unterstützt sind `number` mit Unter- und Obergrenze, `color` als #RRGGBB, `text` für Textknoten und `choice` für eine Liste zulässiger Werte. Namen beginnen mit einem ASCII-Großbuchstaben, danach sind Großbuchstaben, Ziffern und einzelne Unterstriche zwischen Wortteilen zulässig. Eine statische Vorlage benötigt ein leeres Schema. Der Generator prüft die Platzhalter und das Schema. Die XML-Prüfung erfolgt beim ersten Einfügen im Browser.
+
+Die [Web-Komponente](../web/svg.js) teilt den geparsten SVG-Baum und die Zuordnung der Platzhalter. Jede Instanz erhält einen eigenen Klon im Shadow DOM. Das folgende Beispiel ändert nur den linken Balken, solange beide eingebunden sind.
+
+```js
+const left = document.querySelector('#svgLab xoros-volume');
+left.setParams({volume_width_t: 40, fill_color_t: '#ffb454'});
+left.setParams({volume_width_t: 65});
+```
+
+Unbekannte Felder und ungültige Werte lösen vor der Änderung einen TypeError aus. Beim Entfernen der letzten Instanz werden der geparste Baum und die Bindungen freigegeben. Die gebündelten Quelldaten bleiben wie das JavaScript im Dokument geladen. Die Regler behalten die letzten Parameter zum Wiedereinfügen. Der native Texturcache und die weiter unten beschriebene Szenen-API sind weiterhin Entwürfe.
+
+### Raumschild
+
+Die [zweite Vorlage](../examples/sign.svg) bindet denselben Namen an den sichtbaren Text und den SVG-Titel. Die Regel `FONT_FAMILY choice system-ui Georgia Consolas Arial` im [Schema](../examples/sign.schema) erzeugt die Auswahl für das Formular und begrenzt die zulässigen Werte. Ob die Schrift installiert ist, hängt vom Endgerät ab. Der Browser verwendet gegebenenfalls eine Ersatzschrift.
+
+```js
+const sign = document.querySelector('xoros-sign');
+sign.setParams({
+  room_name_t: 'Bibliothek',
+  font_family_t: 'Georgia',
+  font_style_t: 'italic',
+  rotation_t: -8,
+  scale_t: 0.9
+});
+```
+
+Position, Drehung und Skalierung gelten innerhalb des SVG-Koordinatensystems. Die Animation bewegt eine übergeordnete Gruppe. Dadurch bleiben manuelle Änderungen beim Pausieren und Fortsetzen erhalten. Das Entfernen der Instanz beendet die Animation.
 
 ## HTML und JavaScript als Rahmen
 
-Jede XOROS-Oberfläche besteht aus einem HTML-Dokument mit eingebetteten SVG-Elementen. Grundlage sind der [HTML Living Standard](https://html.spec.whatwg.org/multipage/custom-elements.html), modernes CSS und JavaScript als ES-Module. Neue Funktionen werden je Zielgerät auf Verfügbarkeit geprüft.
+Jede Lumen-Oberfläche besteht aus einem HTML-Dokument mit eingebetteten SVG-Elementen. Grundlage sind der [HTML Living Standard](https://html.spec.whatwg.org/multipage/custom-elements.html), modernes CSS und JavaScript als ES-Module. Neue Funktionen werden je Zielgerät auf Verfügbarkeit geprüft.
 
 - HTML strukturiert Fenster, Gruppen, Beschriftungen und Bedienelemente. CSS regelt Layout, Größen und Themes innerhalb der Fläche.
 - JavaScript verbindet die SVG-Vorlagen mit Daten und Ereignissen. Web Components kapseln wiederverwendbare Elemente. Jede Instanz erhält ihren eigenen SVG-Baum im Shadow DOM.
@@ -23,13 +54,13 @@ Die Feldnamen bleiben in JavaScript und C++ identisch. Für einen von C++ verwal
 
 ## Renderpfade
 
-**Standardpfad im Web.** Beim Einfügen einer Komponente lädt XOROS die Vorlage in einen gemeinsamen Cache und erstellt eine Instanz als Inline-SVG. JavaScript aktualisiert die gebundenen Attribute und Textknoten über die [SVG-DOM-APIs](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/Scripting). Der Browser zeichnet die gesamte HTML-Fläche. Eine zusätzliche Rasterisierung jedes Elements mit LunaSVG entfällt. Für Windows ist [WebView2 mit Visual Hosting](https://learn.microsoft.com/microsoft-edge/webview2/concepts/windowed-vs-visual-hosting) ein Testkandidat. Die Übergabe der gerenderten Fläche an den XR-Renderer und ihre Latenz müssen separat erprobt werden.
+**Standardpfad im Web.** Beim Einfügen einer Komponente lädt Lumen die Vorlage in einen gemeinsamen Cache und erstellt eine Instanz als Inline-SVG. JavaScript aktualisiert die gebundenen Attribute und Textknoten über die [SVG-DOM-APIs](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/Scripting). Der Browser zeichnet die gesamte HTML-Fläche. Eine zusätzliche Rasterisierung jedes Elements mit LunaSVG entfällt. Für Windows ist [WebView2 mit Visual Hosting](https://learn.microsoft.com/microsoft-edge/webview2/concepts/windowed-vs-visual-hosting) ein Testkandidat. Die Übergabe der gerenderten Fläche an den XR-Renderer und ihre Latenz müssen separat erprobt werden.
 
-**Cache im Web.** Beim Verbinden erhöht die Komponente die Nutzerzahl ihrer Vorlage. Beim Entfernen löst sie ihre Ereignisbindungen, beendet ausstehende Aktualisierungen und gibt ihre Referenz frei. Beim letzten Nutzer löscht XOROS den Vorlageneintrag. Browserinterne Ressourcen und GPU-Speicher verwaltet die Web-Engine selbst. Der unten beschriebene Texturcache gilt nur für den nativen Renderpfad.
+**Cache im Web.** Beim Verbinden erhöht die Komponente die Nutzerzahl ihrer Vorlage. Beim Entfernen löst sie ihre Ereignisbindungen, beendet ausstehende Aktualisierungen und gibt ihre Referenz frei. Beim letzten Nutzer löscht Lumen den Vorlageneintrag. Browserinterne Ressourcen und GPU-Speicher verwaltet die Web-Engine selbst. Der unten beschriebene Texturcache gilt nur für den nativen Renderpfad.
 
 **Optionaler nativer Renderpfad**
 
-Für einzelne native Grafiken außerhalb der HTML-Oberfläche kommt [LunaSVG](https://github.com/sammycage/lunasvg) infrage. LunaSVG kann SVG aus dem Speicher laden, Elemente bearbeiten und Bitmaps erzeugen. XOROS lädt das Ergebnis als Textur in die jeweilige Grafik-API. Bei reiner Kopfbewegung, Verschiebung oder Drehung verwendet die Szene dieselbe Textur für beide Augen weiter. Ein laufendes PC-Fenster liefert seinen Bildinhalt separat.
+Für einzelne native Grafiken außerhalb der HTML-Oberfläche kommt [LunaSVG](https://github.com/sammycage/lunasvg) infrage. LunaSVG kann SVG aus dem Speicher laden, Elemente bearbeiten und Bitmaps erzeugen. Lumen lädt das Ergebnis als Textur in die jeweilige Grafik-API. Bei reiner Kopfbewegung, Verschiebung oder Drehung verwendet die Szene dieselbe Textur für beide Augen weiter. Ein laufendes PC-Fenster liefert seinen Bildinhalt separat.
 
 Vor der Festlegung echte Assets auf korrekte Darstellung von Schriften, Verläufen, Masken und verwendeten Filtern prüfen. [resvg](https://github.com/linebender/resvg) mit C-API ist ein Vergleichskandidat für statische SVGs. Für die Auswahl zählen Bildtreue, Rasterzeit und Speicherverbrauch auf PC und Standalone-Gerät.
 

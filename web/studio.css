@@ -56,3 +56,14 @@ aside h2{margin:0}
 .highlight{outline:3px solid var(--accent);outline-offset:3px}
 @supports (appearance:base-select){#room,#room::picker(select){appearance:base-select}}
 @media(max-width:820px){.studio,.grid{grid-template-columns:100%}.stage{min-height:330px}article,#settings,aside{padding:16px}}
+#native{padding:14px 18px;margin-bottom:16px;border:1px solid var(--line);border-radius:16px;background:var(--panel)} #dimensions{margin-right:auto}
+.preview{width:96px;height:54px;background:#0b111c;display:grid;place-items:center;border-radius:4px} #panelSize{aspect-ratio:16/9;border:1px solid var(--accent);background:#285650}
+#svgLab .bar{aspect-ratio:108/16;margin:16px 0} xoros-volume{display:block} #svgLab button{font-size:14px}
+#signLab{margin-bottom:28px}
+.signStage,#signSettings{border:1px solid var(--line);border-radius:20px;padding:20px;min-width:0;background:var(--panel)}
+.signStage{display:flex;flex-direction:column;justify-content:space-between;background:#0e1828}
+.signStage .row{justify-content:space-between}
+.signStage code{color:var(--accent)}
+.signStage select{display:inline;width:auto;margin:0}
+xoros-sign{display:block}
+.signPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}

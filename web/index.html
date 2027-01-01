@@ -4,17 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base target="_self">
-<title>XOROS · Elementstudio</title>
+<title>Lumen · Elementstudio</title>
 <link rel="stylesheet" href="studio.css">
 <style>html{color-scheme:dark}</style>
 <script defer src="studio.js"></script>
-</head>
+<script defer src="volume.generated.js"></script>
+<script defer src="sign.generated.js"></script>
+<script defer src="svg.js"></script>
+<script defer src="host.js"></script></head>
 <body>
-<header><a class="brand" href="#studio">◈ XOROS</a><nav><a href="#studio">Studio</a><a href="#gallery">Beispiele</a><a href="#index">Elementindex</a></nav></header>
+<header><a class="brand" href="#studio">◈ Lumen</a><nav><a href="#studio">Studio</a><a href="#svgLab">SVG</a><a href="#gallery">Beispiele</a><a href="#index">Elementindex</a></nav></header>
 <noscript>Bitte JavaScript für die Live-Beispiele aktivieren.</noscript>
 <main>
-<hgroup id="studio"><p class="tag">XOROS &nbsp; / &nbsp; UI-LABOR &nbsp; 01</p><h1>Elementstudio</h1>
+<hgroup id="studio"><p class="tag">Lumen &nbsp; / &nbsp; UI-LABOR &nbsp; 01</p><h1>Elementstudio</h1>
 <p>Gestalte die Schriftprobe und teste Bewegung direkt auf der Fläche.</p></hgroup>
+<section id="native" hidden aria-label="C++-Arbeitsfläche">
+<fieldset disabled class="row"><span class="preview" aria-hidden="true"><span id="panelSize"></span></span><strong>Arbeitsfläche 01</strong>
+<output id="dimensions" aria-live="polite">Verbinde mit C++ …</output>
+<button data-action="shrink">Kleiner</button>
+<button data-action="grow">Größer</button>
+<button data-action="reset">Originalgröße</button>
+</fieldset></section>
 <div class="studio">
 <section class="stage" aria-label="Live-Vorschau">
 <svg viewBox="0 0 400 240" aria-hidden="true">
@@ -38,6 +48,46 @@
 <select id="speed" aria-label="Tempo"><option value=".5">0,5 ×</option><option selected value="1">1 ×</option><option value="2">2 ×</option></select></div>
 <menu><li><button type="button" class="primary" id="play">Start</button></li><li><button type="reset">Zurücksetzen</button></li></menu>
 </fieldset></form></div>
+<section id="svgLab">
+<h2>SVG-Vorlagen</h2>
+<div class="studio" id="signLab">
+<div class="signStage">
+<div class="row"><code>sign.svg</code><span>Raumschild</span></div>
+<xoros-sign></xoros-sign>
+<div class="row"><button id="floatSign" class="primary">Schweben starten</button>
+<label>Tempo <select id="signSpeed"><option value="0.5">0,5 ×</option><option value="1" selected>1 ×</option><option value="2">2 ×</option></select></label>
+<button id="resetSign">Zurücksetzen</button></div>
+</div>
+<form id="signSettings">
+<fieldset><legend>Beschriftung</legend>
+<label>Raumname<input name="room_name_t" maxlength="24" value="Studio"></label>
+<div class="signPair"><label>Schriftart<select name="font_family_t"></select></label>
+<label>Schriftstil<select name="font_style_t"></select></label>
+<label>Schriftfarbe<input name="font_color_t" type="color" value="#ebf8ff"></label>
+<label>Akzent<input name="accent_color_t" type="color" value="#75f4d0"></label>
+<label>Größe <output></output><input name="font_size_t" type="range" value="36"></label>
+<label>Gewicht <output></output><input name="font_weight_t" type="range" step="100" value="600"></label></div>
+</fieldset>
+<fieldset><legend>Transformation</legend>
+<div class="signPair">
+<label>X <output></output><input name="position_x_t" type="range" value="0"></label>
+<label>Y <output></output><input name="position_y_t" type="range" value="0"></label>
+<label>Drehung <output></output><input name="rotation_t" type="range" value="0"></label>
+<label>Skalierung <output></output><input name="scale_t" type="range" step="0.05" value="1"></label>
+</div></fieldset></form>
+</div>
+<p class="row"><code>volume.svg</code> <output id="templateCount"></output>
+<button id="preset" hidden>C++-Vorgabe für links</button></p>
+<div class="grid">
+<article><h3>Links</h3><div class="bar"><xoros-volume></xoros-volume></div>
+<fieldset class="pair"><label>Breite <output></output><input type="range" min="0" max="100"></label>
+<label>Farbe<input type="color"></label></fieldset>
+<button>Entfernen</button></article>
+<article><h3>Rechts</h3><div class="bar"><xoros-volume></xoros-volume></div>
+<fieldset class="pair"><label>Breite <output></output><input type="range" min="0" max="100"></label>
+<label>Farbe<input type="color"></label></fieldset>
+<button>Entfernen</button></article>
+</div></section>
 <h2 id="gallery">Elementbeispiele</h2>
 <div class="grid">
 <article><h3>Text und Struktur</h3>
@@ -46,8 +96,8 @@
 <b>Fett</b> · <i>Kursiv</i> · <u>Unterstrichen</u> · <s>Veraltet</s></p>
 <p><del>Gestern</del> <ins>Heute</ins> · H<sub>2</sub>O · m<sup>2</sup> · <abbr title="Extended Reality">XR</abbr></p>
 <p><dfn>Panel</dfn> bezeichnet eine Fläche. <q>Mein Raum</q> ist ein <span>Beispiel</span>.</p>
-<blockquote>Der Raum wird zur Arbeitsfläche.<br><cite>XOROS</cite></blockquote>
-<p><bdi dir="rtl">مرحبا</bdi> · <bdo dir="rtl">XOROS</bdo> · <ruby>空<rp>(</rp><rt>sora</rt><rp>)</rp></ruby> · Bildschirm<wbr>auflösung</p>
+<blockquote>Der Raum wird zur Arbeitsfläche.<br><cite>Lumen</cite></blockquote>
+<p><bdi dir="rtl">مرحبا</bdi> · <bdo dir="rtl">Lumen</bdo> · <ruby>空<rp>(</rp><rt>sora</rt><rp>)</rp></ruby> · Bildschirm<wbr>auflösung</p>
 <hr><pre><code>let width_t = 72;</code></pre>
 <p><kbd>Tab</kbd> → <samp>Fokus</samp> · <var>x</var> = <data value="72">72</data> · <time datetime="12:30">12:30</time></p>
 <math><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup></math>
@@ -96,5 +146,5 @@
 <search><input type="search" id="filter" aria-label="Element suchen" placeholder="Element suchen, z. B. canvas"></search>
 <div id="tags"></div></aside>
 </main>
-<footer><address>XOROS · UI-Labor</address><a href="#studio">Nach oben ↑</a></footer>
+<footer><address>Lumen · UI-Labor</address><a href="#studio">Nach oben ↑</a></footer>
 </body></html>

@@ -1,0 +1,11 @@
+ROOM_NAME text
+FONT_FAMILY choice system-ui Georgia Consolas Arial
+FONT_SIZE number 20 44
+FONT_WEIGHT number 300 800
+FONT_STYLE choice normal italic
+FONT_COLOR color
+ACCENT_COLOR color
+POSITION_X number -60 60
+POSITION_Y number -30 30
+ROTATION number -25 25
+SCALE number 0.6 1.1
