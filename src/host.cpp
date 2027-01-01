@@ -6,6 +6,7 @@
 #include <xoros/workspace.hpp>
 #include <string>
 #include <cwchar>
+#include <sstream>
 #include "volume.hpp"
 #include "preview.hpp"
 
@@ -14,7 +15,9 @@ HWND window;
 ICoreWebView2Controller* controller;
 ICoreWebView2* view;
 ICoreWebView2Environment8* processSource;
+ICoreWebView2SharedBuffer* transfer;
 xoros::Workspace workspace;
+bool spatial=false;
 std::wstring page;
 bool testing;
 lumen::Preview preview;
@@ -56,22 +59,59 @@ bool localPage(LPCWSTR url) {
     return address.substr(0,address.find(L'#')) == page;
 }
 
+void closePreview() {
+    preview.close();
+    if(transfer) {
+        transfer->Close();
+        transfer->Release();
+        transfer=nullptr;
+    }
+}
+
+bool sharePixels(ICoreWebView2* sender) {
+    if(!processSource || !preview.active() || transfer) return false;
+    IID iid{};
+    ICoreWebView2Environment12* env=nullptr;
+    IIDFromString(L"{f503db9b-739f-48dd-b151-fdfcf253f54e}",&iid);
+    if(FAILED(processSource->QueryInterface(iid,reinterpret_cast<void**>(&env)))) return false;
+    ICoreWebView2_17* pageView=nullptr;
+    IIDFromString(L"{702e75d4-fd44-434d-9d70-1a68a6b1192a}",&iid);
+    HRESULT hr=sender->QueryInterface(iid,reinterpret_cast<void**>(&pageView));
+    if(SUCCEEDED(hr)) {
+        hr=env->CreateSharedBuffer(lumen::bufferBytes,&transfer);
+        if(SUCCEEDED(hr)) {
+            hr=pageView->PostSharedBufferToScript(transfer,COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_WRITE,
+                L"{\"type\":\"rgba\"}");
+            if(FAILED(hr)) {
+                transfer->Close();
+                transfer->Release();
+                transfer=nullptr;
+            }
+        }
+        pageView->Release();
+    }
+    env->Release();
+    return SUCCEEDED(hr);
+}
+
 HRESULT navigation(ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* args) {
     LPWSTR url=nullptr;
     args->get_Uri(&url);
     bool allowed=localPage(url);
     CoTaskMemFree(url);
-    if(allowed) preview.close();
+    if(allowed) closePreview();
     return args->put_Cancel(!allowed);
 }
 
-HRESULT reportGraphics(ICoreWebView2* sender,HRESULT hr=S_OK) {
+HRESULT reportGraphics(ICoreWebView2* sender,HRESULT hr=S_OK,int ack=-1) {
     const auto g=preview.stats();
     wchar_t response[480];
     swprintf(response,480,
         L"{\"type\":\"graphics\",\"active\":%d,\"warp\":%d,\"textures\":%u,\"slots\":%u,"
+        L"\"ack\":%d,\"shared\":%u,\"frames\":%u,\"rate\":%d,\"offset\":%d,"
         L"\"bytes\":%u,\"uploads\":%u,\"measured\":%d,\"local\":%llu,\"nonlocal\":%llu,\"error\":%lu}",
-        int(preview.active()),int(g.warp),g.textures,g.slots,g.bytes,g.uploads,int(g.measured),
+        int(preview.active()),int(g.warp),g.textures,g.slots,ack,g.sharedUploads,g.frames,
+        g.motionRate,g.offsetMilli,g.bytes,g.uploads,int(g.measured),
         g.local,g.nonlocal,FAILED(hr)?static_cast<unsigned long>(hr):0UL);
     return sender->PostWebMessageAsJson(response);
 }
@@ -112,6 +152,26 @@ HRESULT reportMemory(ICoreWebView2* sender) {
     return sender->PostWebMessageAsJson(response);
 }
 
+HRESULT reportRoom(ICoreWebView2* sender,bool reply=false) {
+    HRESULT hr=preview.layout(spatial,workspace);
+    if(FAILED(hr)) {closePreview();reportGraphics(sender,hr);}
+    std::wostringstream json;
+    json<<L"{\"type\":\"room\",\"active\":"<<int(spatial)
+        <<L",\"reply\":"<<int(reply)<<L",\"focus\":"<<workspace.focused()<<L",\"poses\":[";
+    for(int i=0;i<2;++i) {
+        const auto p=workspace.view(i);
+        if(i) json<<L",";
+        json<<L"["<<std::lround(1000*p.centre.x)<<L","<<std::lround(1000*p.centre.y)
+            <<L","<<std::lround(1000*p.distance)<<L","<<std::lround(p.yaw)
+            <<L","<<std::lround(1000*p.width)<<L"]";
+    }
+    const auto& eye=workspace.camera();
+    json<<L"],\"camera\":["<<std::lround(eye.x*1000)<<L","<<std::lround(eye.y*1000)
+        <<L","<<std::lround(eye.z*1000)<<L","<<std::lround(eye.yaw)<<L","
+        <<std::lround(eye.pitch)<<L","<<std::lround(eye.roll)<<L"]}";
+    return sender->PostWebMessageAsJson(json.str().c_str());
+}
+
 HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* args) {
     LPWSTR url=nullptr;
     args->get_Source(&url);
@@ -126,17 +186,66 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
         if(preview.active()) reportGraphics(sender);
         return reportMemory(sender);
     }
-    if(command==L"gpu:open" || (testing && command==L"gpu:warp"))
-        return reportGraphics(sender,preview.open(window,testing,command==L"gpu:warp"));
+    if(command==L"gpu:open" || (testing && command==L"gpu:warp")) {
+        HRESULT hr=preview.open(window,testing,command==L"gpu:warp");
+        if(SUCCEEDED(hr)) hr=preview.layout(spatial,workspace);
+        if(FAILED(hr)) closePreview();
+        return reportGraphics(sender,hr);
+    }
+    if(command.starts_with(L"room:")) {
+        if(command==L"room:on") spatial=true;
+        if(command==L"room:off") spatial=false;
+        if(command==L"room:reset") workspace.resetPanels();
+        if(command.starts_with(L"room:camera ") && command.size()<80) {
+            std::wistringstream input(command.substr(12));
+            int x,y,z,yaw,pitch,roll;
+            wchar_t extra;
+            if((input>>x>>y>>z>>yaw>>pitch>>roll) && !(input>>extra))
+                workspace.setCamera({x/1000.f,y/1000.f,z/1000.f,float(yaw),float(pitch),float(roll)});
+        }
+        if(command.starts_with(L"room:pose ") && command.size()<120) {
+            std::wistringstream input(command.substr(10));
+            int focus;
+            xoros::Surface poses[2];
+            bool valid=bool(input>>focus) && (focus==0 || focus==1);
+            for(auto& pose:poses) {
+                int x,y,z,yaw,width;
+                if(!(input>>x>>y>>z>>yaw>>width)) {valid=false;break;}
+                pose={{x/1000.f,y/1000.f},width/1000.f,z/1000.f,float(yaw)};
+            }
+            // Validate both poses before committing a restored layout.
+            auto next=workspace;
+            wchar_t extra;
+            if(valid && !(input>>extra) && next.setPose(1-focus,poses[1-focus]) &&
+                next.setPose(focus,poses[focus])) workspace=next;
+        }
+        return reportRoom(sender,true);
+    }
     if(command==L"gpu:close") {
-        preview.close();
+        closePreview();
         return reportGraphics(sender);
+    }
+    if(command==L"gpu:buffer") {
+        if(sharePixels(sender)) return S_OK;
+        return sender->PostWebMessageAsJson(L"{\"type\":\"fallback\"}");
+    }
+    if(command.starts_with(L"motion:") && command.size()==15 && command[10]==L':' &&
+       command.find_first_not_of(L"0123456789",11)==std::wstring::npos &&
+       command.find_first_not_of(L"0123456789",7)==10) {
+        const int rate=std::stoi(command.substr(7,3));
+        const unsigned phase=std::stoul(command.substr(11));
+        return reportGraphics(sender,preview.animate(rate,phase),3);
     }
     if(command.size()>=6 && command.starts_with(L"gpu:") && command[4]>=L'0' &&
        command[4]<=L'2' && command[5]==L':') {
-        HRESULT hr=preview.update(command[4]-L'0',std::wstring_view(command).substr(6));
-        if(FAILED(hr)) preview.close();
-        return reportGraphics(sender,hr);
+        const unsigned slot=command[4]-L'0';
+        const auto data=std::wstring_view(command).substr(6);
+        BYTE* pixels=nullptr;
+        if(data==L"shared" && (!transfer || FAILED(transfer->get_Buffer(&pixels))))
+            return reportGraphics(sender,E_INVALIDARG,slot);
+        HRESULT hr=preview.update(slot,data,pixels);
+        if(FAILED(hr)) closePreview();
+        return reportGraphics(sender,hr,slot);
     }
     if(testing && command==L"gpu:verify") {
         const auto info=preview.stats();
@@ -157,7 +266,12 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
     }
     if (command==L"grow") workspace.scale(1.1f);
     else if (command==L"shrink") workspace.scale(1.f/1.1f);
-    else if (command==L"reset") workspace={};
+    else if (command==L"reset") {
+        const int i=workspace.focused();
+        auto pose=workspace.view(i);
+        pose.width=1.28f;
+        workspace.setPose(i,pose);
+    }
     else if (testing && command==L"verified") {
         result=verifiedSoftware && !preview.active()?0:8;
         if(std::wstring(GetCommandLineW()).find(L"--require-hardware")!=std::wstring::npos &&
@@ -166,6 +280,7 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
         return S_OK;
     } else if (command!=L"state") return S_OK;
 
+    reportRoom(sender);
     const auto panel=workspace.view(workspace.focused());
     wchar_t json[160];
     swprintf(json,160,L"{\"type\":\"surface\",\"widthMm\":%d,\"heightMm\":%d}",
@@ -211,7 +326,7 @@ HRESULT environment(HRESULT hr,ICoreWebView2Environment* env) {
 LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     switch(msg) {
     case lumen::previewClosed:
-        preview.close();
+        closePreview();
         if(view) reportGraphics(view);
         return 0;
     case WM_SIZE: resize(); break;
@@ -219,7 +334,7 @@ LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_SETFOCUS: if(controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); break;
     case WM_TIMER: if(testing && wp==42) {result=2;DestroyWindow(hwnd);} break;
     case WM_DESTROY:
-        preview.close();
+        closePreview();
         if(controller) controller->Close();
         if(view) view->Release();
         if(controller) controller->Release();

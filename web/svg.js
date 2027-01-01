@@ -150,18 +150,29 @@
       if (this.isConnected && ['room_name_t','font_family_t','font_style_t','font_size_t','font_weight_t']
           .some(k=>k in values && values[k]!==prev[k])) this.fitName();
     }
+    get motion() {return this.#float}
     toggleMotion(rate) {
       if (!this.#float) {
         const group=this.shadowRoot.getElementById('motion');
-        this.#float=group.animate({transform:['translateY(0px)','translateY(-10px)','translateY(0px)']},
-          {duration:3200,iterations:Infinity,easing:'ease-in-out'});
+        const samples=Array.from({length:65},(_,i)=>
+          'translateY('+(-5*(1-Math.cos(i*Math.PI/32)))+'px)');
+        this.#float=group.animate({transform:samples},{duration:3200,iterations:Infinity});
       } else if (this.#float.playState==='paused') this.#float.play();
       else this.#float.pause();
       this.#float.playbackRate=rate;
+      this.dispatchEvent(new Event('motionchange'));
       return this.#float.playState;
     }
-    setSpeed(rate) {if (this.#float) this.#float.playbackRate=rate}
-    stopMotion() {this.#float?.cancel();this.#float=null}
+    setSpeed(rate) {
+      if (!this.#float) return;
+      this.#float.playbackRate=rate;
+      this.dispatchEvent(new Event('motionchange'));
+    }
+    stopMotion() {
+      this.#float?.cancel();
+      this.#float=null;
+      this.dispatchEvent(new Event('motionchange'));
+    }
     disconnectedCallback() {this.stopMotion();super.disconnectedCallback()}
   });
   const sign=document.querySelector('#signLab xoros-sign');
@@ -191,8 +202,12 @@
     sign.setParams(readSign());
   };
 
-  const cards=[...document.querySelectorAll('#svgLab article')];
+  const desk=document.getElementById('desk');
+  const cards=desk.panels;
   const count=document.getElementById('templateCount');
+  const defaultsBar={volume_width_t:72,fill_color_t:'#58eac9'};
+  const toggleButton=card=>card.querySelector('[action="toggle"]');
+
   function report() {
     const users=cache.stats(lumenTemplates.Volume).instances;
     count.value=(users?'1 Vorlage':'0 Vorlagen')+' · '+users+(users===1?' Instanz':' Instanzen');
@@ -201,23 +216,37 @@
     const bar=card.querySelector('xoros-volume');
     bar.setParams(params);
     const {volume_width_t,fill_color_t}=bar.params;
-    card.querySelector('output').value=volume_width_t+' %';
-    card.querySelector('[type=range]').value=volume_width_t;
+    card.querySelector('lumen-slider').value=volume_width_t;
     card.querySelector('[type=color]').value=fill_color_t;
+    const menu=card.querySelector('lumen-menu');
+    menu.value=fill_color_t.toLowerCase();
+    if (!menu.value) menu.value='custom';
   }
   for(const card of cards) {
     const bar=card.querySelector('xoros-volume');
-    const toggle=card.querySelector('button');
-    card.oninput=()=>update(card,{
-      volume_width_t:card.querySelector('[type=range]').valueAsNumber,
-      fill_color_t:card.querySelector('[type=color]').value
+    const toggle=toggleButton(card);
+    const slider=card.querySelector('lumen-slider');
+    const menu=card.querySelector('lumen-menu');
+    const color=card.querySelector('[type=color]');
+    const reset=card.querySelector('[action=reset]');
+    slider.addEventListener('lumen-input',e=>update(card,{volume_width_t:e.detail.value}));
+    color.oninput=()=>update(card,{fill_color_t:color.value});
+    menu.addEventListener('lumen-change',e=>{
+      if(e.detail.value==='custom') {
+        menu.value=color.value;
+        if(!menu.value) menu.value='custom';
+        color.focus();
+        if(color.showPicker && navigator.userActivation.isActive) color.showPicker();
+      } else update(card,{fill_color_t:e.detail.value});
     });
-    toggle.onclick=()=>{
+    card.addEventListener('lumen-action',e=>{
+      if(e.detail.action==='reset') update(card,defaultsBar);
+      if(e.detail.action!=='toggle') return;
       if(bar.isConnected) bar.remove();
       else card.querySelector('.bar').append(bar);
-      card.querySelector('fieldset').disabled=!bar.isConnected;
+      for(const field of [slider,menu,color,reset]) field.disabled=!bar.isConnected;
       toggle.textContent=bar.isConnected?'Entfernen':'Einfügen';
-    };
+    });
     update(card,{});
   }
   report();
@@ -228,10 +257,10 @@
   const preset=document.getElementById('preset');
   if (host) {
     preset.hidden=false;
-    preset.onclick=()=>host.postMessage('volume-preset');
+    preset.addEventListener('lumen-action',()=>host.postMessage('volume-preset'));
     host.addEventListener('message',({data})=>{
       if (data?.type!=='volume') return;
-      if (!cards[0].querySelector('xoros-volume')) cards[0].querySelector('button').click();
+      if (!cards[0].querySelector('xoros-volume')) toggleButton(cards[0]).click();
       update(cards[0],data.params);
       if (location.search==='?selftest=1') selfTest();
     });
@@ -246,11 +275,38 @@
     check(bars().instances===2 && rect(a).getAttribute('width')==='40' && rect(a).getAttribute('fill')==='#ffb454');
     check(rect(b).getAttribute('width')==='72');
     check(bars().variants===2);
+    const panel=cards[1];
+    const menu=panel.querySelector('lumen-menu');
+    const reset=panel.querySelector('[action=reset]');
+    const range=panel.querySelector('lumen-slider');
+    menu.value='#a691ff';
+    menu.control.dispatchEvent(new Event('change'));
+    check(b.params.fill_color_t==='#a691ff' && a.params.fill_color_t==='#ffb454');
+    panel.fold.click();
+    check(panel.collapsed && bars().instances===2);
+    panel.fold.click();
+    if(panel.movable) {
+      panel.handle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}));
+      check(panel.position.x===-8);
+      panel.moveTo(-10000,10000);
+      const bounds=desk.getBoundingClientRect();
+      const pos=panel.getBoundingClientRect();
+      check(pos.left>=bounds.left-1 && pos.bottom<=bounds.bottom+1);
+    }
+    document.getElementById('arrange').click();
+    check(!panel.collapsed && panel.position.x===0 && panel.position.y===0);
+    toggleButton(panel).click();
+    check(menu.disabled && range.disabled && reset.disabled);
+    reset.click();
+    toggleButton(panel).click();
+    check(!menu.disabled && b.params.fill_color_t==='#a691ff');
+    reset.click();
+    check(menu.value==='#58eac9' && range.value===72 && a.params.volume_width_t===40);
     b.setParams({fill_color_t:'#FFB454',volume_width_t:40});
     check(bars().variants===1 && bars().instances===2);
     for(let i=0;i<1000;i++) b.setParams({volume_width_t:i%101});
     check(bars().variants===2 && cache.stats().instances===3);
-    const slider=cards[1].querySelector('[type=range]');
+    const slider=cards[1].querySelector('lumen-slider').control;
     slider.value=41;
     slider.dispatchEvent(new Event('input',{bubbles:true}));
     check(rect(b).getAttribute('width')==='41' && rect(a).getAttribute('width')==='40');
@@ -259,7 +315,7 @@
       try {a.setParams(params)} catch(e) {rejected=e instanceof TypeError}
       check(rejected && a.params.volume_width_t===40 && rect(a).getAttribute('fill')==='#ffb454');
     }
-    const [left,right]=cards.map(card=>card.querySelector('button'));
+    const [left,right]=cards.map(toggleButton);
     left.click();
     check(bars().instances===1 && bars().variants===1 && !a.shadowRoot.firstChild);
     right.click();

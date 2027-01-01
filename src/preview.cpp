@@ -1,6 +1,9 @@
 #define NOMINMAX
 #include "preview.hpp"
 #include <d3d11.h>
+#include <d3dcompiler.h>
+#include <cmath>
+#include <chrono>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 #include <wincrypt.h>
@@ -15,14 +18,63 @@ using Microsoft::WRL::ComPtr;
 struct Area { UINT x,y,w,h; };
 constexpr Area areas[]={{22,18,320,205},{20,248,324,48},{20,313,324,48}};
 constexpr UINT width=364,height=382;
+static_assert(signBytes==areas[0].w*areas[0].h*4 && barBytes==areas[1].w*areas[1].h*4 &&
+              barBytes==areas[2].w*areas[2].h*4);
+using Clock=std::chrono::steady_clock;
+constexpr UINT_PTR animationTimer=17;
+// Full-screen triangle clipped to the sign's viewport. Fractional viewport
+// coordinates and linear sampling keep a five-pixel movement smooth.
+constexpr char shader[]=R"(
+struct Vertex { float4 position:SV_POSITION; float2 uv:TEXCOORD; };
+Vertex vs(uint id:SV_VertexID) {
+    Vertex v;
+    v.uv=float2((id<<1)&2,id&2);
+    v.position=float4(v.uv*float2(2,-2)+float2(-1,1),0,1);
+    return v;
+}
+Texture2D image:register(t0);
+SamplerState linearClamp:register(s0);
+float4 ps(Vertex v):SV_TARGET { return image.Sample(linearClamp,v.uv); }
+cbuffer Layout : register(b0) { float4 corners[4]; float4 accent; };
+Vertex panelVS(uint id:SV_VertexID) {
+    Vertex v;
+    v.position=corners[id];
+    v.uv=float2(id&1,id>>1);
+    return v;
+}
+float4 panelPS(Vertex v):SV_TARGET {
+    float2 uv=v.uv;
+    float2 edge=min(uv,1-uv);
+    if(min(edge.x*1.777778,edge.y)<.022) return accent;
+    if(uv.y<.19) return float4(.14,.21,.30,1);
+    float2 bar=(uv-float2(.06,.384))/float2(.88,.232);
+    if(all(bar>=0) && all(bar<=1)) return image.SampleLevel(linearClamp,bar,0);
+    return float4(.075,.115,.169,1);
+}
+)";
 struct Image {
     ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11ShaderResourceView> resource;
     std::vector<BYTE> pixels;
 };
 struct Renderer {
     HWND owner{}, hwnd{};
     bool warp=false;
-    unsigned uploads=0;
+    unsigned uploads=0,sharedUploads=0,frames=0;
+    int rate=0;
+    unsigned phase=0;
+    float offset=0;
+    Clock::time_point started;
+    ComPtr<ID3D11VertexShader> vertex;
+    ComPtr<ID3D11PixelShader> pixel;
+    ComPtr<ID3D11SamplerState> sampler;
+    bool spatial=false;
+    xoros::Workspace workspace;
+    struct Layout {xoros::Surface::Clip corners[4];float accent[4];};
+    ComPtr<ID3D11Buffer> layout;
+    ComPtr<ID3D11VertexShader> panelVS;
+    ComPtr<ID3D11PixelShader> panelPS;
+    ComPtr<ID3D11DepthStencilView> depth;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain> chain;
@@ -55,23 +107,116 @@ struct Renderer {
         }
         hr=chain->GetBuffer(0,IID_PPV_ARGS(&back));
         if(FAILED(hr)) return hr;
-        return device->CreateRenderTargetView(back.Get(),nullptr,&target);
+        hr=device->CreateRenderTargetView(back.Get(),nullptr,&target);
+        if(FAILED(hr)) return hr;
+        ComPtr<ID3DBlob> vs,ps;
+        hr=D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"vs","vs_4_0",0,0,&vs,nullptr);
+        if(FAILED(hr)) return hr;
+        hr=D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"ps","ps_4_0",0,0,&ps,nullptr);
+        if(FAILED(hr)) return hr;
+        hr=device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&vertex);
+        if(FAILED(hr)) return hr;
+        hr=device->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&pixel);
+        if(FAILED(hr)) return hr;
+        D3D11_SAMPLER_DESC s{};
+        s.Filter=D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        s.AddressU=s.AddressV=s.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
+        s.ComparisonFunc=D3D11_COMPARISON_NEVER;
+        hr=device->CreateSamplerState(&s,&sampler);
+        if(FAILED(hr)) return hr;
+        ComPtr<ID3DBlob> vsPanel,psPanel;
+        hr=D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"panelVS","vs_4_0",0,0,&vsPanel,nullptr);
+        if(FAILED(hr)) return hr;
+        hr=D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"panelPS","ps_4_0",0,0,&psPanel,nullptr);
+        if(FAILED(hr)) return hr;
+        hr=device->CreateVertexShader(vsPanel->GetBufferPointer(),vsPanel->GetBufferSize(),nullptr,&panelVS);
+        if(FAILED(hr)) return hr;
+        hr=device->CreatePixelShader(psPanel->GetBufferPointer(),psPanel->GetBufferSize(),nullptr,&panelPS);
+        if(FAILED(hr)) return hr;
+        D3D11_BUFFER_DESC cb{};
+        cb.ByteWidth=sizeof(Layout);
+        cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        hr=device->CreateBuffer(&cb,nullptr,&layout);
+        if(FAILED(hr)) return hr;
+        D3D11_TEXTURE2D_DESC z{};
+        z.Width=width;z.Height=height;
+        z.ArraySize=z.MipLevels=z.SampleDesc.Count=1;
+        z.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;
+        z.BindFlags=D3D11_BIND_DEPTH_STENCIL;
+        ComPtr<ID3D11Texture2D> texture;
+        hr=device->CreateTexture2D(&z,nullptr,&texture);
+        if(FAILED(hr)) return hr;
+        return device->CreateDepthStencilView(texture.Get(),nullptr,&depth);
+    }
+    void drawPanels() {
+        D3D11_VIEWPORT viewport{22,222,320,160,0,1};
+        context->RSSetViewports(1,&viewport);
+        context->ClearDepthStencilView(depth.Get(),D3D11_CLEAR_DEPTH,1,0);
+        context->OMSetRenderTargets(1,target.GetAddressOf(),depth.Get());
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        context->VSSetShader(panelVS.Get(),nullptr,0);
+        context->PSSetShader(panelPS.Get(),nullptr,0);
+        context->VSSetConstantBuffers(0,1,layout.GetAddressOf());
+        context->PSSetConstantBuffers(0,1,layout.GetAddressOf());
+        context->PSSetSamplers(0,1,sampler.GetAddressOf());
+        for(int i:{workspace.focused(),1-workspace.focused()}) {
+            if(!slots[i+1]) continue;
+            const auto pose=workspace.view(i);
+            Layout data{};
+            for(int j=0;j<4;++j) data.corners[j]=pose.corner(j,workspace.camera());
+            data.accent[0]=i?.65f:.46f;
+            data.accent[1]=i?.57f:.96f;
+            data.accent[2]=i?1.f:.82f;
+            data.accent[3]=1;
+            context->UpdateSubresource(layout.Get(),0,nullptr,&data,0,0);
+            context->PSSetShaderResources(0,1,slots[i+1]->resource.GetAddressOf());
+            context->Draw(4,0);
+        }
+        ID3D11ShaderResourceView* empty=nullptr;
+        context->PSSetShaderResources(0,1,&empty);
+        context->OMSetRenderTargets(0,nullptr,nullptr);
+    }
+    void drawSign() {
+        const auto a=areas[0];
+        D3D11_VIEWPORT viewport{float(a.x),float(a.y)-offset,float(a.w),float(a.h),0,1};
+        context->RSSetViewports(1,&viewport);
+        context->OMSetRenderTargets(1,target.GetAddressOf(),nullptr);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->VSSetShader(vertex.Get(),nullptr,0);
+        context->PSSetShader(pixel.Get(),nullptr,0);
+        context->PSSetSamplers(0,1,sampler.GetAddressOf());
+        context->PSSetShaderResources(0,1,slots[0]->resource.GetAddressOf());
+        context->Draw(3,0);
+        ID3D11ShaderResourceView* empty=nullptr;
+        context->PSSetShaderResources(0,1,&empty);
+        context->OMSetRenderTargets(0,nullptr,nullptr);
     }
     void draw() {
         const float bg[]={11/255.f,17/255.f,28/255.f,1.f};
         context->ClearRenderTargetView(target.Get(),bg);
         for(unsigned i=0;i<slots.size();++i) if(slots[i]) {
+            if(spatial && i>0) continue;
+            if(i==0 && offset>0) {drawSign();continue;}
             auto a=areas[i];
             context->CopySubresourceRegion(back.Get(),0,a.x,a.y,0,slots[i]->texture.Get(),0,nullptr);
         }
+        if(spatial) drawPanels();
     }
     HRESULT present() {
+        const double elapsed=std::chrono::duration<double,std::milli>(Clock::now()-started).count();
+        offset=float(2.5*(1-std::cos((phase+elapsed*rate/100.)*6.283185307179586/3200.)));
         draw();
+        ++frames;
         return chain->Present(0,0);
     }
 };
 std::unique_ptr<Renderer> renderer;
 LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_TIMER && wp==animationTimer && renderer && renderer->hwnd==hwnd) {
+        if(renderer->rate && renderer->slots[0] && !IsIconic(renderer->owner) &&
+           FAILED(renderer->present())) PostMessageW(renderer->owner,previewClosed,0,0);
+        return 0;
+    }
     if(msg==WM_CLOSE) {
         if(renderer) PostMessageW(renderer->owner,previewClosed,0,0);
         return 0;
@@ -88,6 +233,12 @@ LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 }
 
 bool Preview::active() const { return bool(renderer); }
+HRESULT Preview::layout(bool spatial,const xoros::Workspace& workspace) {
+    if(!active()) return S_OK;
+    renderer->workspace=workspace;
+    renderer->spatial=spatial;
+    return renderer->present();
+}
 HRESULT Preview::open(HWND owner,bool hidden,bool software) {
     if(active()) return S_OK;
     WNDCLASSW cls{};
@@ -129,21 +280,40 @@ void Preview::close() {
     renderer.reset();
     DestroyWindow(hwnd);
 }
-HRESULT Preview::update(unsigned slot,std::wstring_view encoded) {
+HRESULT Preview::animate(int rate,unsigned phase) {
+    if(!active() || (rate!=0 && rate!=50 && rate!=100 && rate!=200) || phase>=3200)
+        return E_INVALIDARG;
+    auto& r=*renderer;
+    r.rate=rate;
+    r.phase=phase;
+    r.started=Clock::now();
+    if(rate) {
+        if(!SetTimer(r.hwnd,animationTimer,16,nullptr)) return E_FAIL;
+    } else KillTimer(r.hwnd,animationTimer);
+    return r.present();
+}
+HRESULT Preview::update(unsigned slot,std::wstring_view encoded,const BYTE* shared) {
     if(!active() || slot>=renderer->slots.size()) return E_INVALIDARG;
     auto& r=*renderer;
     auto& current=r.slots[slot];
-    if(encoded.empty()) {
+    if(encoded.empty() && !shared) {
+        if(!slot) {r.rate=0;r.phase=0;KillTimer(r.hwnd,animationTimer);}
         current.reset();
         return r.present();
     }
     const auto area=areas[slot];
     const DWORD bytes=area.w*area.h*4;
-    if(encoded.size()!=4*((bytes+2)/3)) return E_INVALIDARG;
     std::vector<BYTE> pixels(bytes);
-    DWORD actual=bytes;
-    if(!CryptStringToBinaryW(encoded.data(),DWORD(encoded.size()),CRYPT_STRING_BASE64,
-                            pixels.data(),&actual,nullptr,nullptr) || actual!=bytes) return E_INVALIDARG;
+    if(shared) {
+        const unsigned start=slot==0?0:signBytes+(slot-1)*barBytes;
+        std::memcpy(pixels.data(),shared+start,bytes);
+        ++r.sharedUploads;
+    } else {
+        if(encoded.size()!=4*((bytes+2)/3)) return E_INVALIDARG;
+        DWORD actual=bytes;
+        if(!CryptStringToBinaryW(encoded.data(),DWORD(encoded.size()),CRYPT_STRING_BASE64,
+                                pixels.data(),&actual,nullptr,nullptr) || actual!=bytes) return E_INVALIDARG;
+    }
     // At most three active slots. Share exact RGBA matches, no historical entries.
     for(unsigned i=0;i<r.slots.size();++i) {
         const auto& other=r.slots[i];
@@ -163,6 +333,8 @@ HRESULT Preview::update(unsigned slot,std::wstring_view encoded) {
     D3D11_SUBRESOURCE_DATA data{pixels.data(),area.w*4,0};
     HRESULT hr=r.device->CreateTexture2D(&desc,&data,&image->texture);
     if(FAILED(hr)) return hr;
+    hr=r.device->CreateShaderResourceView(image->texture.Get(),nullptr,&image->resource);
+    if(FAILED(hr)) return hr;
     image->pixels=std::move(pixels);
     current=std::move(image);
     ++r.uploads;
@@ -174,6 +346,10 @@ GpuInfo Preview::stats() const {
     const auto& r=*renderer;
     info.warp=r.warp;
     info.uploads=r.uploads;
+    info.sharedUploads=r.sharedUploads;
+    info.frames=r.frames;
+    info.motionRate=r.rate;
+    info.offsetMilli=int(std::round(r.offset*1000));
     for(unsigned i=0;i<r.slots.size();++i) if(r.slots[i]) {
         ++info.slots;
         bool first=true;
@@ -210,9 +386,22 @@ bool Preview::verifyPixels() const {
     D3D11_MAPPED_SUBRESOURCE map{};
     if(FAILED(r.context->Map(staging.Get(),0,D3D11_MAP_READ,0,&map))) return false;
     bool ok=true;
+    // Test pose: both panels centred, front bar 40%, rear bar 20%.
+    // The sample at u=0.32 is filled only on the front panel.
+    if(r.spatial) {
+        const auto* row=static_cast<const BYTE*>(map.pData)+302*map.RowPitch;
+        const auto& eye=r.workspace.camera();
+        const auto* sample=row+(163-int(std::round(160*eye.x/1.8f)))*4;
+        const bool leftNearer=r.workspace.view(0).distance<r.workspace.view(1).distance;
+        ok=leftNearer ? sample[0]>230 && sample[1]>140 : sample[0]<60 && sample[1]<100;
+        if(leftNearer && eye.x>.2f) ok=ok && row[163*4]<60;
+        r.context->Unmap(staging.Get(),0);
+        return ok;
+    }
     for(unsigned i=0;i<r.slots.size();++i) {
         if(!r.slots[i]) {ok=false;break;}
-        const auto a=areas[i];
+        auto a=areas[i];
+        if(!i) a.y-=UINT(std::round(r.offset));
         const BYTE* src=r.slots[i]->pixels.data();
         bool content=false;
         for(UINT y=0;y<a.h;++y) {

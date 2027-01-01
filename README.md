@@ -13,6 +13,22 @@ Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. 
 3. **Den Raum frei gestalten.** Jede Fläche lässt sich frei positionieren, drehen, skalieren und bei Bedarf an einer Wand ausrichten. Automatische Anordnung bleibt optional.
 4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus Lumen zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
 
+## Phase 5 · Räumlicher Fenstermanager am Monitor
+
+Im [Elementstudio unter Komponenten](web/index.html#components) **Raumansicht** wählen. Über „Links“ und „Rechts“ lässt sich auch ein verdecktes Fenster auswählen. An der Titelleiste ziehen oder die Pfeiltasten verwenden. Die fünf Regler steuern horizontale Position, Höhe, Abstand vom Blickpunkt, Drehung um die Hochachse und Breite. Die Fenster behalten das Seitenverhältnis 16 zu 9.
+
+**Kamera** aktiviert die Blicksteuerung. Ziehen am freien Hintergrund schwenkt und neigt die Kamera. Mit Fokus auf dem Hintergrund bewegen W/A/S/D die Kamera in der horizontalen Blickrichtung, Q/E senken oder heben sie. Umschalt vergrößert den Schritt von 5 auf 15 cm. Die Pfeiltasten ändern die Blickrichtung. R oder „Kamera zentrieren“ setzt nur den Blickpunkt zurück. Die sechs Kameraregler erlauben zusätzlich eine präzise Einstellung einschließlich Rollen.
+
+„Anordnung speichern“ sichert lokal beide Fensterpositionen, Abstände, Drehungen, Breiten und die Auswahl. „Anordnung laden“ holt diesen Stand zurück. „Fenster anordnen“ setzt nur die aktuelle Anordnung zurück. Die Inhaltswerte wie Balkenfarbe oder Füllstand bleiben davon unabhängig.
+
+In der Windows-App öffnet **Direct3D öffnen** eine zweite Ansicht mit den beiden perspektivisch projizierten SVG-Balken. HTML-Bedienelemente bleiben im Hauptfenster. Der Browser kann dieselbe Anordnung ohne C++-Host simulieren. Die bewegliche Kamera simuliert einen einzelnen Blickpunkt. Headset- und Handtracking sind noch offen.
+
+## Phase 4 · Lumen-Komponenten
+
+Im [Elementstudio unter Komponenten](web/index.html#components) steuern zwei Fenster jeweils einen SVG-Balken. Über die Titelleiste verschieben oder bei fokussierter Leiste die Pfeiltasten verwenden. Escape bricht einen laufenden Ziehvorgang ab. Auf schmalen Bildschirmen stehen die Fenster untereinander. „Fenster anordnen“ stellt das Layout wieder her, „Zurücksetzen“ nur Farbe und Breite im jeweiligen Fenster.
+
+Die fünf [Web Components](docs/komponenten.md) sind einzeln wiederverwendbar. Die Windows-App verwendet dieselben Buttons für die C++-Arbeitsfläche. Die flache Anordnung gilt nur für die aktuelle Sitzung.
+
 ## Phase 3 · Cache und Ressourcenmonitor
 
 Im [Elementstudio](web/index.html#svgLab) unter **SVG** teilen sich anfangs zwei Balken eine Variante. Zusammen mit dem Raumschild ergibt das zwei Vorlagen, zwei Varianten und drei Instanzen. Ändere die Farbe eines Balkens, um eine dritte Variante zu erzeugen. Entferne beide Balken und das Schild, um alle drei Zähler auf null zu bringen. Beim Wiedereinfügen bleiben die Einstellungen erhalten.
@@ -21,9 +37,9 @@ Im [Elementstudio](web/index.html#svgLab) unter **SVG** teilen sich anfangs zwei
 
 ### Native Direct3D-Vorschau unter Windows
 
-`build\xoros.exe` öffnen und **SVG → Native Vorschau öffnen** wählen. Das zweite Fenster zeigt oben das Raumschild und darunter den linken und rechten Balken. Text, Farben und Regler ändern die Vorschau. Die Schwebeanimation bleibt im Webfenster. Beim Schließen der Vorschau gibt der Host das Grafikgerät und die Texturen frei. Der direkte Browserstart bietet den nativen Modus nicht an.
+`build\xoros.exe` öffnen und **SVG → Native Vorschau öffnen** wählen. Das zweite Fenster zeigt oben das Raumschild und darunter den linken und rechten Balken. Text, Farben und Regler ändern die Vorschau. „Schweben starten“, Pause, Tempo und Zurücksetzen steuern beide Fenster. Die Vorschau bewegt die vorhandene Textur per Shader. Beim Schweben steigt die Bildzahl, während die Zahl der Uploads ohne weitere Änderungen gleich bleibt. Beim Schließen der Vorschau gibt der Host das Grafikgerät und die Texturen frei. Der direkte Browserstart bietet den nativen Modus nicht an.
 
-Der Monitor zeigt aktive Flächen, gemeinsam genutzte Texturen, RGBA-Nutzdaten und die Anzahl der Uploads seit dem Öffnen. Die beiden DXGI-Werte beziehen sich auf den C++-Prozess. Bei fehlender Hardwarebeschleunigung versucht Lumen die Wiedergabe über den Software-Renderer WARP.
+Der Monitor zeigt aktive Flächen, gemeinsam genutzte Texturen, RGBA-Nutzdaten, Übertragungsweg, Bilder und Uploads seit dem Öffnen. Für geänderte SVGs nutzt Lumen bevorzugt einen gemeinsamen WebView2-Speicherpuffer und ersatzweise Base64. Die beiden DXGI-Werte beziehen sich auf den C++-Prozess. Bei fehlender Hardwarebeschleunigung versucht Lumen die Wiedergabe über den Software-Renderer WARP.
 
 ```powershell
 Start-Process .\build\xoros.exe -ArgumentList '--self-test','--require-hardware' -Wait -PassThru | Select-Object ExitCode
@@ -45,7 +61,7 @@ Der Host-Selbsttest prüft nach den Flächenmaßen auch die SVG-Vorgabe, getrenn
 
 `build\xoros.exe` startet das lokale Elementstudio in WebView2. In der Zeile **Arbeitsfläche 01** ändern „Kleiner“ und „Größer“ die erste Fläche im C++-Arbeitsbereich. Die Miniatur und die Maße in Millimetern folgen der Antwort des Kerns. „Originalgröße“ stellt 1280 × 720 mm wieder her. Die eigenständige GDI-Wandsimulation läuft in einem getrennten Prozess und teilt diesen Zustand nicht.
 
-Der [Host](src/host.cpp) akzeptiert von der lokalen Startseite die Nachrichten `state`, `grow`, `shrink`, `reset`, `volume-preset`, `memory` und die `gpu:`-Befehle der Vorschau. Das [JavaScript-Modul](web/host.js) empfängt die Maße als JSON. Im normalen Browser bleibt die Host-Steuerung ausgeblendet. Die WebView2-Profile liegen in `%LOCALAPPDATA%\XOROS`.
+Der [Host](src/host.cpp) akzeptiert von der lokalen Startseite die Nachrichten `state`, `grow`, `shrink`, `reset`, `volume-preset`, `memory` sowie die `room:`-, `gpu:`- und `motion:`-Befehle der Vorschau. Das [JavaScript-Modul](web/host.js) empfängt die Maße als JSON. Im normalen Browser bleibt die Host-Steuerung ausgeblendet. Die WebView2-Profile liegen in `%LOCALAPPDATA%\XOROS`.
 
 ### Build und Test unter Windows x64
 

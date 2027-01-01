@@ -78,3 +78,34 @@ xoros-sign{display:block}
 #metrics table{font-size:14px}
 #metrics th,#metrics td{padding:6px 2px}
 #graphics{border-top:1px solid var(--line);margin:14px 0;padding-top:14px} #graphicsStatus{font-size:14px;color:var(--accent)} #graphicsMetrics{font-variant-numeric:tabular-nums}
+#components{scroll-margin-top:24px}
+.deskHelp{color:#acbdd2;margin-top:0}
+.deskTools{margin:0 0 16px}
+#templateCount{margin-right:auto;font-size:14px}
+#desk .bar{margin:0 0 18px;position:relative;background:#0b111c;border-radius:999px}
+#desk .bar:empty::after{content:"SVG entfernt";position:absolute;inset:0;display:grid;place-items:center;color:#acbdd2;font-size:14px}
+#desk .palette{display:grid;grid-template-columns:minmax(0,1fr) 78px;align-items:start;gap:14px;margin:12px 0 22px}
+#desk label{margin:0}
+#desk input[type=color]{height:42px;margin:5px 0 0}
+#desk .deskActions{justify-content:space-between;gap:8px}
+@media(max-width:820px){.deskHelp{display:none}}
+#roomTools{background:var(--panel);padding:16px 20px;margin-bottom:12px;border:1px solid var(--line);border-radius:16px}
+#roomTools small{color:#acbdd2}
+#roomReadout{margin-right:auto}
+#poseFields:not([hidden]),#cameraFields:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 18px;margin:12px 0}
+#cameraHelp,#layoutNote{font-size:14px;color:#acbdd2}
+#cameraHelp{margin:0 0 14px}
+#desk[spatial]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#desk[spatial]{cursor:grab;touch-action:none}
+#desk[spatial]:active{cursor:grabbing}
+#desk[spatial] lumen-window{cursor:auto;backface-visibility:hidden}
+#desk[spatial]{display:block;padding:0;aspect-ratio:2/1;overflow:clip;transform-style:preserve-3d;
+  isolation:auto;background:radial-gradient(#39536a 1px,transparent 1px) center/30px 30px,radial-gradient(ellipse at 50% 50%,#203852,#0c1421 82%)}
+#desk[spatial] lumen-window{position:absolute;left:50%;top:50%;width:640px;height:360px;box-sizing:border-box;
+  margin:-180px 0 0 -320px;translate:none!important;transform-origin:center;border:2px solid var(--accent)}
+#desk[spatial] lumen-window:last-child{--accent:#a691ff}
+#desk[spatial] lumen-window::part(handle){touch-action:none;cursor:grab}
+#desk[spatial] lumen-window::part(body){padding:12px 22px}
+#desk[spatial] lumen-window::part(fold){display:none}
+#desk[spatial] .bar{max-width:460px;margin:0 auto 8px}
+#desk[spatial] .palette{margin:4px 0 10px}

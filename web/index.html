@@ -7,6 +7,8 @@
 <title>Lumen · Elementstudio</title>
 <link rel="stylesheet" href="studio.css">
 <style>html{color-scheme:dark}</style>
+<script defer src="components.js"></script>
+<script defer src="spatial.js"></script>
 <script defer src="studio.js"></script>
 <script defer src="volume.generated.js"></script>
 <script defer src="sign.generated.js"></script>
@@ -15,18 +17,18 @@
 <script defer src="preview.js"></script><script defer src="svg.js"></script>
 <script defer src="host.js"></script></head>
 <body>
-<header><a class="brand" href="#studio">◈ Lumen</a><nav><a href="#studio">Studio</a><a href="#svgLab">SVG</a><a href="#gallery">Beispiele</a><a href="#index">Elementindex</a></nav></header>
+<header><a class="brand" href="#studio">◈ Lumen</a><nav><a href="#studio">Studio</a><a href="#svgLab">SVG</a><a href="#components">Komponenten</a><a href="#gallery">Beispiele</a><a href="#index">Elementindex</a></nav></header>
 <noscript>Bitte JavaScript für die Live-Beispiele aktivieren.</noscript>
 <main>
 <hgroup id="studio"><p class="tag">Lumen &nbsp; / &nbsp; UI-LABOR &nbsp; 01</p><h1>Elementstudio</h1>
 <p>Gestalte die Schriftprobe und teste Bewegung direkt auf der Fläche.</p></hgroup>
 <section id="native" hidden aria-label="C++-Arbeitsfläche">
-<fieldset disabled class="row"><span class="preview" aria-hidden="true"><span id="panelSize"></span></span><strong>Arbeitsfläche 01</strong>
+<div class="row"><span class="preview" aria-hidden="true"><span id="panelSize"></span></span><strong>Arbeitsfläche 01</strong>
 <output id="dimensions" aria-live="polite">Verbinde mit C++ …</output>
-<button data-action="shrink">Kleiner</button>
-<button data-action="grow">Größer</button>
-<button data-action="reset">Originalgröße</button>
-</fieldset></section>
+<lumen-button disabled action="shrink">Kleiner</lumen-button>
+<lumen-button disabled action="grow">Größer</lumen-button>
+<lumen-button disabled action="reset">Originalgröße</lumen-button>
+</div></section>
 <div class="studio">
 <section class="stage" aria-label="Live-Vorschau">
 <svg viewBox="0 0 400 240" aria-hidden="true">
@@ -67,7 +69,7 @@
 <div id="graphics" hidden>
 <div class="row"><button id="showGraphics">Native Vorschau öffnen</button><strong id="graphicsStatus">Vorschau aus</strong></div>
 <p id="graphicsMetrics"></p>
-<p>Raumschild und Balken in einem eigenen Direct3D-Fenster. Die Vorschau folgt den SVG-Werten. Die Schwebeanimation bleibt im Webfenster.</p>
+<p>Das Direct3D-Fenster zeigt Schild und Balken. Die Schwebeanimation nutzt die vorhandene Textur. Start, Pause und Tempo gelten für beide Ansichten.</p>
 </div>
 <details><summary>Cache je SVG und Messverfahren</summary>
 <table><thead><tr><th>Vorlage</th><th>Varianten</th><th>Instanzen</th></tr></thead>
@@ -101,18 +103,82 @@
 <label>Skalierung <output></output><input name="scale_t" type="range" step="0.05" value="1"></label>
 </div></fieldset></form>
 </div>
-<p class="row"><code>volume.svg</code> <output id="templateCount"></output>
-<button id="preset" hidden>C++-Vorgabe für links</button></p>
-<div class="grid">
-<article><h3>Links</h3><div class="bar"><xoros-volume></xoros-volume></div>
-<fieldset class="pair"><label>Breite <output></output><input type="range" min="0" max="100"></label>
-<label>Farbe<input type="color"></label></fieldset>
-<button>Entfernen</button></article>
-<article><h3>Rechts</h3><div class="bar"><xoros-volume></xoros-volume></div>
-<fieldset class="pair"><label>Breite <output></output><input type="range" min="0" max="100"></label>
-<label>Farbe<input type="color"></label></fieldset>
-<button>Entfernen</button></article>
-</div></section>
+<section id="components" aria-labelledby="componentTitle">
+<h2 id="componentTitle">Komponenten</h2>
+<p class="deskHelp">Ziehe die Fenster an der Titelleiste oder bewege sie mit den Pfeiltasten. Escape bricht das Ziehen ab.</p>
+<div class="row deskTools">
+<code>volume.svg</code><output id="templateCount"></output>
+<lumen-button id="preset" hidden>C++-Vorgabe für links</lumen-button>
+<lumen-button id="roomMode" primary>Raumansicht</lumen-button>
+<lumen-button id="arrange">Fenster anordnen</lumen-button>
+</div>
+<div id="roomTools" hidden>
+<div class="row"><strong>Raumansicht</strong>
+<lumen-button id="roomLeft">Links</lumen-button>
+<lumen-button id="roomRight">Rechts</lumen-button>
+<lumen-button id="cameraMode">Kamera</lumen-button>
+<output id="roomReadout"></output>
+<lumen-button id="roomPreview" hidden>Direct3D öffnen</lumen-button>
+</div>
+<div id="poseFields">
+<lumen-slider label="Horizontal" min="-1200" max="1200" unit="mm"></lumen-slider>
+<lumen-slider label="Höhe" min="-600" max="600" unit="mm"></lumen-slider>
+<lumen-slider label="Tiefe" min="1500" max="4000" unit="mm"></lumen-slider>
+<lumen-slider label="Drehung" min="-40" max="40" unit="°"></lumen-slider>
+<lumen-slider label="Fensterbreite" min="300" max="3000" unit="mm"></lumen-slider>
+</div>
+<div id="cameraFields" hidden>
+<lumen-slider label="Seitlich" min="-1000" max="1000" value="0" unit="mm"></lumen-slider>
+<lumen-slider label="Höhe" min="-600" max="600" value="0" unit="mm"></lumen-slider>
+<lumen-slider label="Vorwärts" min="-1000" max="400" value="0" unit="mm"></lumen-slider>
+<lumen-slider label="Schwenken" min="-60" max="60" value="0" unit="°"></lumen-slider>
+<lumen-slider label="Neigen" min="-40" max="40" value="0" unit="°"></lumen-slider>
+<lumen-slider label="Rollen" min="-30" max="30" value="0" unit="°"></lumen-slider>
+</div>
+<p id="cameraHelp">Zum Umsehen den Hintergrund ziehen. Mit Fokus auf dem Hintergrund bewegen W/A/S/D die Kamera, Q/E senken oder heben sie. Pfeiltasten ändern die Blickrichtung, R zentriert die Kamera.</p>
+<div class="row"><lumen-button id="centerCamera">Kamera zentrieren</lumen-button>
+<lumen-button id="saveRoom">Anordnung speichern</lumen-button>
+<lumen-button id="loadRoom" disabled>Anordnung laden</lumen-button>
+<span id="layoutNote" role="status">Die Anordnung speichert nur die Fenster.</span></div>
+</div>
+<lumen-workspace id="desk" aria-label="SVG-Arbeitsbereich">
+<lumen-window caption="Links">
+<div class="bar"><xoros-volume></xoros-volume></div>
+<lumen-slider label="Breite" min="0" max="100" step="1" value="72" unit="%"></lumen-slider>
+<div class="palette">
+<lumen-menu label="Farbvorlage">
+<option value="#58eac9">Minze</option>
+<option value="#a691ff">Lavendel</option>
+<option value="#ffb454">Bernstein</option>
+<option value="#ff7885">Koralle</option>
+<option value="custom">Eigene Farbe</option>
+</lumen-menu>
+<label>Farbe<input type="color" value="#58eac9"></label>
+</div>
+<div class="row deskActions">
+<lumen-button action="reset">Zurücksetzen</lumen-button>
+<lumen-button action="toggle" primary>Entfernen</lumen-button>
+</div>
+</lumen-window>
+<lumen-window caption="Rechts">
+<div class="bar"><xoros-volume></xoros-volume></div>
+<lumen-slider label="Breite" min="0" max="100" step="1" value="72" unit="%"></lumen-slider>
+<div class="palette">
+<lumen-menu label="Farbvorlage">
+<option value="#58eac9">Minze</option>
+<option value="#a691ff">Lavendel</option>
+<option value="#ffb454">Bernstein</option>
+<option value="#ff7885">Koralle</option>
+<option value="custom">Eigene Farbe</option>
+</lumen-menu>
+<label>Farbe<input type="color" value="#58eac9"></label>
+</div>
+<div class="row deskActions">
+<lumen-button action="reset">Zurücksetzen</lumen-button>
+<lumen-button action="toggle" primary>Entfernen</lumen-button>
+</div>
+</lumen-window>
+</lumen-workspace></section></section>
 <h2 id="gallery">Elementbeispiele</h2>
 <div class="grid">
 <article><h3>Text und Struktur</h3>

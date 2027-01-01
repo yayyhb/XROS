@@ -14,13 +14,15 @@ Der WebView2-Selbsttest wechselt die Balkenwerte tausendmal, prüft die Zusammen
 
 ### Native Vorschau und Texturcache
 
-Die [Web-Anbindung](../web/preview.js) rasterisiert geänderte SVG-Zustände in WebView2 mit Canvas. Pro Durchlauf entsteht höchstens ein Bild je Fläche. Der Transport verwendet Base64-kodierte RGBA-Daten in lokalen Nachrichten. Die Vorschau zeigt feste Rastergrößen von 320 × 205 Pixeln für das Schild und 324 × 48 Pixeln je Balken. Web-Animationen außerhalb der SVG-Attribute bleiben im Browser. Für kontinuierliches XR-Streaming steht eine direkte GPU-Übergabe noch aus.
+Die [Web-Anbindung](../web/preview.js) rasterisiert geänderte SVG-Zustände in WebView2 mit Canvas. Pro Durchlauf entsteht höchstens ein Bild je Fläche. WebView2 und C++ teilen bevorzugt einen [Speicherpuffer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2sharedbuffer) mit drei festen RGBA-Bereichen. Der Host bestätigt die Übernahme pro Platz, bevor JavaScript den Bereich erneut beschreiben darf. Bei fehlender Unterstützung oder ausbleibender Bereitstellung wechselt die Vorschau auf Base64. Beide Wege verwenden für neue Bildinhalte CPU-Speicher. Die Vorschau zeigt feste Rastergrößen von 320 × 205 Pixeln für das Schild und 324 × 48 Pixeln je Balken. Eine direkte GPU-Übergabe geänderter Bildinhalte für kontinuierliches XR-Streaming steht noch aus.
 
 Der [C++-Renderer](../src/preview.cpp) akzeptiert drei feste Plätze mit geprüften Pufferlängen. Bei gleicher Größe und identischen Pixeln teilen sich mehrere Plätze eine unveränderliche Direct3D-11-Textur. Der letzte freigegebene Platz entfernt auch die zugehörige CPU-Kopie. Das Fenster nutzt eine eigene DXGI-Swapchain. Bei fehlender Hardware kann WARP die Grafiksoftware auf der CPU ausführen.
 
 Der RGBA-Zähler summiert Breite × Höhe × 4 pro eindeutiger Textur. Speicher für Zeilenausrichtung, Treiber und Fensterpuffer ist darin nicht enthalten. [DXGI QueryVideoMemoryInfo](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo) liefert separat die lokale und nicht lokale Nutzung des Hostprozesses auf dem verwendeten Adapter. Diese Werte umfassen keine separaten WebView2-Prozesse.
 
-Der Integrationstest bedient die Regler, prüft das Teilen, Trennen und erneute Teilen sowie die Freigabe aller Texturen. Er kopiert den zusammengesetzten Bildpuffer in eine auslesbare Textur und vergleicht alle drei Bereiche zeilenweise mit den übertragenen Pixeln. Ein zweiter Durchgang erzwingt WARP.
+Die native Schwebeanimation nutzt einen eigenen Direct3D-11-Shader. JavaScript sendet nur bei Zustandswechseln Abspielposition und Tempo. Die Vorschau berechnet die vertikale Bewegung mit einer monotonen Uhr und tastet die Textur linear ab. Der Hub beträgt fünf Pixel in einem Zyklus von 3,2 Sekunden bei einfachem Tempo. Die gepunktete Ausrichtungshilfe bleibt im Web-Editor. Weitere beliebige Web-Animationen werden nicht automatisch in Shader übersetzt.
+
+Der Integrationstest bedient die Regler, prüft das Teilen, Trennen und erneute Teilen sowie die Freigabe aller Texturen. Er kopiert den zusammengesetzten Bildpuffer in eine auslesbare Textur und vergleicht alle drei Bereiche zeilenweise mit den übertragenen Pixeln. Er prüft die Pixel auch am höchsten Punkt der Animation und zählt Bilder und Uploads während des Abspielens. Ein zweiter Durchgang erzwingt WARP und Base64.
 
 ## Implementiert in Phase 2
 
