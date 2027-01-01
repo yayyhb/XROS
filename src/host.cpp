@@ -131,8 +131,18 @@ HRESULT reportSources(ICoreWebView2* sender,int stale=-1) {
         default: return L"error";
         }
     };
-    wchar_t response[128];
-    swprintf(response,128,L"{\"type\":\"sources\",\"states\":[\"%ls\",\"%ls\"]}",name(0),name(1));
+    const auto input=[](int index) {
+        switch(preview.inputState(index)) {
+        case lumen::InputState::enabled: return L"enabled";
+        case lumen::InputState::focused: return L"focused";
+        case lumen::InputState::blocked: return L"blocked";
+        case lumen::InputState::needsFocus: return L"needsFocus";
+        default: return L"off";
+        }
+    };
+    wchar_t response[192];
+    swprintf(response,192,L"{\"type\":\"sources\",\"states\":[\"%ls\",\"%ls\"],\"input\":[\"%ls\",\"%ls\"]}",
+             name(0),name(1),input(0),input(1));
     return sender->PostWebMessageAsJson(response);
 }
 
@@ -231,6 +241,10 @@ HRESULT message(ICoreWebView2* sender,ICoreWebView2WebMessageReceivedEventArgs* 
         if(!(input>>action>>index) || (index!=0 && index!=1)) return S_OK;
         if(action==L"source:list" && !(input>>extra))
             return sender->PostWebMessageAsJson(picker.list(index,!testing).c_str());
+        if((action==L"source:control" || action==L"source:arrange") && !(input>>extra)) {
+            preview.enableInput(index,action==L"source:control");
+            return reportSources(sender);
+        }
         HRESULT hr=S_OK;
         if(action==L"source:stop" && !(input>>extra)) {
             if(preview.active()) hr=preview.share(index,nullptr);
@@ -408,6 +422,13 @@ HRESULT environment(HRESULT hr,ICoreWebView2Environment* env) {
 
 LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     switch(msg) {
+    case lumen::previewFocused:
+        if(wp<2 && view && preview.inputState(unsigned(wp))==lumen::InputState::focused) {
+            workspace.setPose(int(wp),workspace.view(int(wp)));
+            reportRoom(view);
+            reportSources(view);
+        }
+        return 0;
     case lumen::previewClosed:
         closePreview();
         if(view) reportGraphics(view);

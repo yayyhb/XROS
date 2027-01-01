@@ -15,11 +15,21 @@
   let target=-1,generation=0;
   panel.hidden=false;
 
-  function display(index,state) {
-    const row=rows[index],button=row.querySelector('lumen-button');
+  function display(index,state,mode='off') {
+    const row=rows[index],button=row.querySelector('[data-share]');
+    const control=row.querySelector('[data-mode]');
     const active=['waiting','live','minimized'].includes(state);
     row.toggleAttribute('data-active',active);
-    row.querySelector('output').textContent=labels[state]??labels.error;
+    const controlling=state==='live' && mode!=='off';
+    const modes={enabled:'Zum Fokussieren antippen',focused:'Eingabe aktiv',
+      blocked:'Eingabe blockiert · Im Fensterinhalt erneut fokussieren',
+      needsFocus:'Fenster am PC aktivieren und erneut fokussieren'};
+    row.querySelector('output').textContent=controlling?modes[mode]:labels[state]??labels.error;
+    row.dataset.input=controlling?mode:'off';
+    control.hidden=state!=='live';
+    control.disabled=false;
+    control.textContent=controlling?'Anordnen':'Bedienen';
+    get('controlHelp').hidden=!rows.some(item=>item.dataset.input && item.dataset.input!=='off');
     button.textContent=active?'Freigabe beenden':'Fenster wählen';
     button.disabled=false;
   }
@@ -42,7 +52,12 @@
     clear();
   }
   rows.forEach((row,index)=>{
-    const button=row.querySelector('lumen-button');
+    const button=row.querySelector('[data-share]');
+    const control=row.querySelector('[data-mode]');
+    control.addEventListener('lumen-action',()=>{
+      control.disabled=true;
+      send((row.dataset.input==='off'?'source:control ':'source:arrange ')+index);
+    });
     button.addEventListener('lumen-action',()=>{
       if(!row.hasAttribute('data-active')) return request(index);
       button.disabled=true;
@@ -55,7 +70,7 @@
   list.onchange=()=>{share.disabled=list.selectedIndex<0};
   share.addEventListener('lumen-action',()=>{
     if(target<0 || list.selectedIndex<0) return;
-    rows[target].querySelector('lumen-button').disabled=true;
+    rows[target].querySelector('[data-share]').disabled=true;
     send(['source:start',target,generation,list.selectedIndex].join(' '));
     clear();
   });
@@ -68,7 +83,7 @@
       get('noSources').hidden=!!list.length;
       if(list.length) list.focus();
     }
-    if(data?.type==='sources') data.states.forEach((state,i)=>display(i,state));
+    if(data?.type==='sources') data.states.forEach((state,i)=>display(i,state,data.input[i]));
     if((data?.type==='graphics' || data?.type==='room') && !data.active) {
       clear();
       rows.forEach((row,i)=>display(i,'svg'));

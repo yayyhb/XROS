@@ -96,7 +96,11 @@ xoros-sign{display:block}
 .sourcePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:6px}
 .sourcePair .row{padding:9px 12px;border-radius:12px;background:#0d1523;gap:10px}
 .sourcePair output{flex:1;min-width:80px;overflow-wrap:anywhere}
-.sourcePair [data-active] lumen-button{--ink:#ffb454}
+.sourcePair [data-active] [data-share]{--ink:#ffb454}
+.sourcePair [data-input=focused] output{color:#74f987}
+.sourcePair [data-input=enabled] output{color:#ffbd55}
+.sourcePair :is([data-input=blocked],[data-input=needsFocus]) output{color:#ff8c7c}
+#controlHelp{font-size:14px;color:#cad6e5;margin:8px 0}
 #sourcePicker{width:min(590px,94vw);padding:24px;color:inherit}
 #sourcePicker p{font-size:14px;color:#cad6e5}
 #sourcePicker select{height:220px;padding:5px;font-size:14px}

@@ -25,6 +25,8 @@ public:
     HRESULT pollSources(bool& changed);
     SourceState sourceState(unsigned index) const;
     bool capturing() const;
+    InputState inputState(unsigned index) const;
+    void enableInput(unsigned index,bool enabled);
     void close();
     bool active() const;
     HRESULT update(unsigned slot, std::wstring_view base64, const BYTE* shared=nullptr);
@@ -34,6 +36,7 @@ public:
     bool verifyPixels(bool stereo=false) const;
 };
 constexpr UINT previewClosed=WM_APP+12;
+constexpr UINT previewFocused=WM_APP+13;
 constexpr unsigned signBytes=320*205*4, barBytes=324*48*4;
 constexpr unsigned bufferBytes=signBytes+2*barBytes;
 }

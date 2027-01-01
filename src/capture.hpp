@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <memory>
+#include "window_input.hpp"
 
 namespace lumen {
 enum class SourceState { svg, waiting, live, minimized, closed, unavailable, error };
@@ -26,5 +27,9 @@ public:
     bool poll(ID3D11DeviceContext* context);
     ID3D11ShaderResourceView* image() const;
     float aspect() const;
+    InputState inputState() const;
+    void enableInput(bool enabled);
+    void blur();
+    bool dispatch(const xoros::PointerAction& action);
 };
 }

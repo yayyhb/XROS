@@ -218,7 +218,10 @@ function connectPreview(cache) {
       // Test mode enumerates no real windows. Exercise both pickers, a stale
       // selection and the return to SVG without capturing any desktop data.
       const index=mode==='open'?0:1;
-      const source=document.querySelectorAll('.sourcePair lumen-button')[index];
+      const source=document.querySelectorAll('.sourcePair [data-share]')[index];
+      const denied=await waitFor(()=>send('source:control '+index),data=>data?.type==='sources');
+      check(denied.input.every(mode=>mode==='off'));
+      check(document.querySelectorAll('.sourcePair [data-mode]')[index].hidden);
       const dialog=document.getElementById('sourcePicker');
       const choices=await waitFor(()=>source.click(),data=>data?.type==='windows');
       check(choices.index===index && !choices.titles.length && dialog.open);

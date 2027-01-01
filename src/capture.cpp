@@ -33,6 +33,7 @@ bool usable(Size s) {
 struct WindowCapture::Impl {
     HWND window{};
     DWORD pid{},thread{};
+    WindowInput input{nullptr,0,0};
     Size size{};
     ComPtr<ID3D11Device> device;
     ComPtr<IInspectable> native;
@@ -175,6 +176,20 @@ bool WindowCapture::active() const { return bool(data); }
 SourceState WindowCapture::state() const { return status; }
 ID3D11ShaderResourceView* WindowCapture::image() const { return data?data->view.Get():nullptr; }
 float WindowCapture::aspect() const { return data?float(data->size.width)/data->size.height:0; }
+InputState WindowCapture::inputState() const {
+    if(!data || status!=SourceState::live || data->closed->signalled) return InputState::off;
+    return data->input.mode();
+}
+void WindowCapture::enableInput(bool enabled) {
+    if(data) data->input.enable(enabled && status==SourceState::live);
+}
+void WindowCapture::blur() {
+    if(data) data->input.blur();
+}
+bool WindowCapture::dispatch(const xoros::PointerAction& action) {
+    if(inputState()==InputState::off) return false;
+    return data->input.dispatch(action,data->size.width,data->size.height);
+}
 void WindowCapture::stop() {
     data.reset();
     error=S_OK;
@@ -186,6 +201,7 @@ HRESULT WindowCapture::start(HWND window,ID3D11Device* device) {
     source->window=window;
     source->device=device;
     source->thread=GetWindowThreadProcessId(window,&source->pid);
+    source->input=WindowInput(window,source->pid,source->thread);
     HRESULT hr=source->thread && device?source->open():E_INVALIDARG;
     if(FAILED(hr)) {
         error=hr;
@@ -211,6 +227,7 @@ bool WindowCapture::poll(ID3D11DeviceContext* context) {
         s.view.Reset();
         s.texture.Reset();
         status=SourceState::minimized;
+        s.input.enable(false);
         return true;
     }
     if(status==SourceState::minimized) {
@@ -227,6 +244,8 @@ bool WindowCapture::poll(ID3D11DeviceContext* context) {
     }
     const auto previous=status;
     status=s.view?SourceState::live:SourceState::waiting;
+    if(status!=SourceState::live) s.input.enable(false);
+    else s.input.checkFocus();
     return hr==S_OK || previous!=status;
 }
 }

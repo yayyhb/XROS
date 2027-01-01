@@ -2,6 +2,7 @@
 #include "preview.hpp"
 #include "xr_session.hpp"
 #include <d3d11.h>
+#include <windowsx.h>
 #include <d3dcompiler.h>
 #include <cmath>
 #include <chrono>
@@ -53,7 +54,7 @@ float4 panelColor(Vertex v) {
         if(d<.024) return d<.016 ? float4(1,1,1,1) : float4(.04,.06,.10,1);
     }
     if(min(edge.x*1.777778,edge.y)<.022) return accent;
-    if(outputFlags.y>0 && edge.x<=.10) {
+    if(outputFlags.y>0 && outputFlags.y<2 && edge.x<=.10) {
         // Diagonal corner marks resize. Side handles rotate about the vertical axis.
         if(edge.y<=.16 && abs(edge.x*1.777778+edge.y-.18)<.014) return accent;
         if(abs(uv.y-.5)<=.12 && abs(edge.x-.05)<.009) return accent;
@@ -62,10 +63,7 @@ float4 panelColor(Vertex v) {
         float4 matte=float4(.035,.055,.085,1);
         if(outputFlags.z<0) return matte;
         // Fit inside the frame, preserving window aspect and all four edges.
-        float2 extent=float2(.97525,.956);
-        float ratio=outputFlags.z/(1.777778*extent.x/extent.y);
-        extent*=float2(min(1,ratio),min(1,1/ratio));
-        float2 coord=(uv-.5)/extent+.5;
+        float2 coord=(uv-.5)/outputFlags.zw+.5;
         if(any(coord<0) || any(coord>1)) return matte;
         return float4(image.SampleLevel(linearClamp,coord,0).rgb,1);
     }
@@ -113,6 +111,8 @@ struct Renderer {
     ComPtr<ID3D11RenderTargetView> target;
     std::array<std::shared_ptr<Image>,3> slots;
     WindowCapture sources[2];
+    bool inputChanged=false;
+    xoros::PointerGesture mouse;
     bool enlarged=false;
     UINT displayWidth=width,displayHeight=height;
     bool capturing() const { return sources[0].active() || sources[1].active(); }
@@ -207,11 +207,60 @@ struct Renderer {
                      SWP_NOZORDER|SWP_NOMOVE|SWP_NOACTIVATE);
         return S_OK;
     }
+    unsigned visibleMask() const { return (visible(0)?1u:0u)|(visible(1)?2u:0u); }
+    void cancelInput() {
+        gestures.cancel();
+        mouse.cancel();
+    }
+    xoros::InputTargets targets() const {
+        xoros::InputTargets result;
+        result.millis=GetTickCount64();
+        for(int i=0;i<2;++i) {
+            auto mode=sources[i].inputState();
+            if(mode==InputState::off) continue;
+            result.enabled|=1u<<i;
+            result.area[i]=xoros::ImageArea::fit(sources[i].aspect());
+            if(mode==InputState::focused && workspace.focused()==i) result.focused=i;
+        }
+        return result;
+    }
+    bool dispatch(const xoros::PointerAction& action) {
+        if(action.kind==xoros::PointerKind::none || action.slot<0 || action.slot>1) return false;
+        if(action.kind!=xoros::PointerKind::focus && targets().focused!=action.slot) return false;
+        inputChanged=true;
+        if(!sources[action.slot].dispatch(action)) {
+            cancelInput();
+            return false;
+        }
+        if(action.kind!=xoros::PointerKind::focus) return false;
+        sources[1-action.slot].blur();
+        return workspace.setPose(action.slot,workspace.view(action.slot));
+    }
+    void mouseInput(UINT msg,WPARAM wp,LPARAM lp) {
+        const auto policy=targets();
+        POINT point{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+        if(msg==WM_MOUSEWHEEL && !ScreenToClient(hwnd,&point)) return;
+        xoros::Point uv{},image{};
+        int i=xoros::Gestures::monitorPick(workspace,visibleMask(),
+            {(point.x+.5f)/displayWidth,(point.y+.5f)/displayHeight},uv);
+        if(!policy.allows(i) || !policy.area[i].map(uv,image)) {
+            mouse.cancel();
+            return;
+        }
+        if(msg==WM_LBUTTONDOWN) {
+            gestures.cancel();
+            mouse.begin(i,image,policy);
+        } else if(msg==WM_LBUTTONUP && mouse.active()) {
+            if(dispatch(mouse.move(i,image,true,policy))) PostMessageW(owner,previewFocused,i,0);
+        } else if(msg==WM_MOUSEWHEEL && policy.focused==i) {
+            const int steps=std::clamp(GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA,-3,3);
+            if(steps) dispatch({xoros::PointerKind::wheel,i,image,steps});
+        }
+    }
     static void input(void* renderer,const xoros::HandFrame& frame) {
         auto& r=*static_cast<Renderer*>(renderer);
         r.sampled=true;
-        const unsigned visible=(r.visible(0)?1u:0u)|(r.visible(1)?2u:0u);
-        r.committed=r.gestures.update(r.workspace,frame,visible);
+        r.committed=r.gestures.update(r.workspace,frame,r.visibleMask(),r.targets());
     }
     static void drawEye(void* renderer,const xoros::Eye& eye,ID3D11RenderTargetView* color,
                         ID3D11DepthStencilView* z,D3D11_VIEWPORT viewport,bool srgb,bool opaque) {
@@ -241,9 +290,14 @@ struct Renderer {
             for(int j=0;j<4;++j)
                 data.corners[j]=eye?eye->project(pose.worldCorner(j)):pose.corner(j,workspace.camera());
             data.outputFlags[0]=srgb?1.f:0.f;
-            if(source.active()) data.outputFlags[2]=resource?source.aspect():-1.f;
+            const auto mode=source.inputState();
+            if(source.active()) {
+                const auto area=xoros::ImageArea::fit(source.aspect());
+                data.outputFlags[2]=resource?area.width:-1.f;
+                data.outputFlags[3]=area.height;
+            }
             if(showHands && (gestures.hovered(i) || gestures.grabbed()==i)) {
-                data.outputFlags[1]=1;
+                data.outputFlags[1]=mode==InputState::off?1.f:2.f;
                 for(int hand=0;hand<2;++hand) {
                     const auto point=gestures.pointer(i,hand);
                     data.pointers[2*hand]=point.x;
@@ -254,7 +308,13 @@ struct Renderer {
             data.accent[1]=i?.57f:.96f;
             data.accent[2]=i?1.f:.82f;
             data.accent[3]=1;
-            if(showHands && gestures.grabbed()==i) {
+            if(mode!=InputState::off) {
+                const bool focused=mode==InputState::focused && workspace.focused()==i;
+                data.accent[0]=focused?.18f:1.f;
+                const bool blocked=mode==InputState::blocked || mode==InputState::needsFocus;
+                data.accent[1]=blocked?.28f:focused?1.f:.74f;
+                data.accent[2]=focused?.35f:.12f;
+            } else if(showHands && gestures.grabbed()==i) {
                 data.accent[0]=gestures.twoHands()?.2f:1.f;
                 data.accent[1]=.78f;
                 data.accent[2]=gestures.twoHands()?1.f:.22f;
@@ -310,6 +370,17 @@ struct Renderer {
 };
 std::unique_ptr<Renderer> renderer;
 LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    if(renderer && renderer->hwnd==hwnd && renderer->enlarged) {
+        if(msg==WM_MOUSEACTIVATE && LOWORD(lp)==HTCLIENT && renderer->targets().enabled)
+            return MA_NOACTIVATE;
+        if(msg==WM_LBUTTONDOWN || msg==WM_LBUTTONUP || msg==WM_MOUSEWHEEL) {
+            renderer->mouseInput(msg,wp,lp);
+            if(msg==WM_LBUTTONDOWN && renderer->mouse.active()) SetCapture(hwnd);
+            if(msg==WM_LBUTTONUP && GetCapture()==hwnd) ReleaseCapture();
+            return 0;
+        }
+        if(msg==WM_CAPTURECHANGED || msg==WM_CANCELMODE) renderer->mouse.cancel();
+    }
     if(msg==WM_TIMER && wp==animationTimer && renderer && renderer->hwnd==hwnd) {
         if(renderer->rate && renderer->slots[0] && !IsIconic(renderer->owner) &&
            FAILED(renderer->present())) PostMessageW(renderer->owner,previewClosed,0,0);
@@ -332,13 +403,22 @@ LRESULT CALLBACK previewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 
 bool Preview::active() const { return bool(renderer); }
 bool Preview::capturing() const { return active() && renderer->capturing(); }
+InputState Preview::inputState(unsigned index) const {
+    return active() && index<2?renderer->sources[index].inputState():InputState::off;
+}
+void Preview::enableInput(unsigned index,bool enabled) {
+    if(!active() || index>=2) return;
+    renderer->cancelInput();
+    renderer->sources[index].enableInput(enabled);
+    renderer->inputChanged=true;
+}
 SourceState Preview::sourceState(unsigned index) const {
     return active() && index<2?renderer->sources[index].state():SourceState::svg;
 }
 HRESULT Preview::share(unsigned index,HWND source) {
     if(index>=2 || !active() || !renderer->spatial) return E_INVALIDARG;
     auto& r=*renderer;
-    r.gestures.cancel();
+    r.cancelInput();
     if(source) r.sources[index].start(source,r.device.Get());
     else r.sources[index].stop();
     // Capture errors are isolated to the slot and reported through sourceState.
@@ -348,14 +428,16 @@ HRESULT Preview::pollSources(bool& changed) {
     changed=false;
     if(!capturing()) return S_OK;
     auto& r=*renderer;
-    bool redraw=false;
+    bool redraw=changed=r.inputChanged;
+    r.inputChanged=false;
     for(int i=0;i<2;++i) {
         auto& source=r.sources[i];
         const auto before=source.state();
+        const auto mode=source.inputState();
         redraw|=source.poll(r.context.Get());
-        if(before!=source.state()) {
-            changed=true;
-            if(!source.active() && r.gestures.grabbed()==i) r.gestures.cancel();
+        if(before!=source.state() || mode!=source.inputState()) {
+            changed=redraw=true;
+            r.cancelInput();
         }
     }
     return redraw?r.present():S_OK;
@@ -365,7 +447,11 @@ bool Preview::renderingXR() const { return hasXR() && renderer->xr->rendering();
 int Preview::handCount() const { return hasXR()?renderer->xr->handCount():0; }
 void Preview::stopXR() {
     if(!active()) return;
-    renderer->gestures.cancel();
+    renderer->cancelInput();
+    if(hasXR()) {
+        for(auto& source:renderer->sources) source.enableInput(false);
+        renderer->inputChanged=true;
+    }
     renderer->sampled=false;
     renderer->xr.reset();
 }
@@ -399,6 +485,8 @@ const wchar_t* Preview::tickXR(xoros::Workspace& room,bool& changed) {
         return ended?L"idle":L"lost";
     }
     if(!r.sampled) r.gestures.cancel();
+    // Nothing leaves Lumen until both views have completed successfully.
+    else if(r.dispatch(r.gestures.action())) r.committed=true;
     if(r.committed) {
         room=r.workspace;
         changed=true;
@@ -411,8 +499,9 @@ HRESULT Preview::layout(bool spatial,const xoros::Workspace& workspace) {
         stopXR();
         for(auto& source:renderer->sources) source.stop();
     }
-    renderer->gestures.cancel();
+    renderer->cancelInput();
     renderer->workspace=workspace;
+    renderer->sources[1-workspace.focused()].blur();
     renderer->spatial=spatial;
     return renderer->present();
 }

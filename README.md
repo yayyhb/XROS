@@ -13,6 +13,20 @@ Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. 
 3. **Den Raum frei gestalten.** Jede Fläche lässt sich frei positionieren, drehen, skalieren und bei Bedarf an einer Wand ausrichten. Automatische Anordnung bleibt optional.
 4. **Laufende Arbeit schützen.** Ein Fenster zu verschieben, zu verbergen oder aus Lumen zu entfernen darf weder ein Spiel beenden noch eine VM anhalten.
 
+## Phase 9 · Freigegebene Fenster bedienen
+
+1. [Lumen starten](build/xoros.exe) und über **Komponenten → Raumansicht → Fenster wählen** ein Fenster freigeben. Die Freigabe zeigt zunächst nur das Bild.
+2. Für die gewünschte Seite **Bedienen** wählen. Der gelbe Rahmen zeigt, dass diese Fläche zum Fokussieren bereit ist. Auf der anderen Seite kann weiterhin der Anordnungsmodus aktiv bleiben.
+3. Im Fensterinhalt Daumen und Zeigefinger kurz schließen und wieder öffnen. Die erste Geste fokussiert das Fenster. Bei **grünem Rahmen** löst die nächste kurze Geste einen Linksklick aus.
+4. Zum Scrollen die Finger geschlossen halten und nach oben oder unten ziehen. Beim Loslassen folgt kein Klick. Am Monitor lassen sich in der Direct3D-Vorschau die linke Maustaste und das Mausrad verwenden.
+5. **Anordnen** schaltet die Weiterleitung wieder aus. Erst dann verschieben und skalieren die Handgesten diese Fläche. Auch bei Minimierung der Quelle, einer Größenänderung mit neuem Bildpuffer, dem Beenden der XR-Sitzung oder dem Ende der Freigabe erlischt die Eingabefreigabe.
+
+**Bei rotem Rahmen** den Status in der Raumansicht prüfen. Windows kann den [Wechsel in den Vordergrund](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow) ablehnen. In diesem Fall die Anwendung am PC aktivieren und im Fensterinhalt erneut fokussieren. Für den Monitortest Quellfenster und Direct3D-Vorschau nebeneinander anordnen.
+
+Lumen sendet gezielte Windows-Mausnachrichten an den Clientbereich des freigegebenen Fensters oder an dessen untergeordnetes Steuerelement im selben Prozess. Der Desktopzeiger wird nicht versetzt. Titelleiste, Windows-Rahmen und schwarze Balken sind keine Eingabeziele. Anwendungen mit eigener Eingabeverarbeitung, separatem Rendererprozess oder höheren Berechtigungen können die Nachrichten ignorieren oder blockieren. Tastatureingaben, Rechtsklick und Drag-and-drop werden bisher nicht weitergeleitet.
+
+**Tests** mit `build\pointer-test.exe` für Zielberechnung, Fokus, Gesten und Abbruch. Der optionale Aufruf `build\capture-test.exe --input` verwendet ausschließlich eigene Testfenster. Falls Windows den Vordergrundwechsel verweigert, prüft der Test die Ablehnung und simuliert den Fokus anschließend für das eigene Steuerelement. Das Protokoll unterscheidet beide Fälle.
+
 ## Phase 8 · Windows-Fenster als Livebild
 
 1. [Lumen starten](build/xoros.exe) und **Komponenten → Raumansicht** wählen. Für die Brille am besten zuerst **XR starten** wählen, damit Lumen die passende Grafikkarte verwenden kann.
@@ -22,7 +36,7 @@ Lumen ist eine räumliche Bedienoberfläche über bestehenden Betriebssystemen. 
 
 Die Aufnahme verwendet [Windows Graphics Capture für einzelne Fenster](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) ab Windows 10 Version 1903. Die Anwendung muss eine Aufnahme zulassen. Geschützte Inhalte können schwarz bleiben. Minimierte Quellfenster werden ausgeblendet. Die Darstellung erhält das Seitenverhältnis. Bei abweichenden Formaten bleiben dunkle Ränder.
 
-Lumen überträgt das Bild lokal an Direct3D. Die HTML-Ansicht zeigt den Freigabestatus und behält die SVG-Regler. Fensterbilder und Freigaben werden nicht im gespeicherten Layout abgelegt. Tastatur, Maus und Audio bleiben bei den Anwendungen. Eine Weiterleitung von Klicks oder Tastendrücken aus XR ist noch offen.
+Lumen überträgt das Bild lokal an Direct3D. Die HTML-Ansicht zeigt den Freigabestatus und behält die SVG-Regler. Fensterbilder und Freigaben werden nicht im gespeicherten Layout abgelegt. Audio bleibt bei der Anwendung. Die optionale Eingabefreigabe ist in Phase 9 beschrieben.
 
 **Integrationstest unter Windows** mit `build\capture-test.exe` nach dem Build. Der Test erzeugt zwei eigene Farbfenster und prüft die Pixel auf beiden Direct3D-Flächen, Liveänderungen, Größenwechsel, Minimieren, Wiederherstellen, getrenntes Beenden und das Schließen einer Quelle. Der Test erfordert eine interaktive Windows-Sitzung und läuft separat. Der normale WebView2-Selbsttest verwendet eine leere Fensterauswahl.
 
@@ -39,7 +53,7 @@ Mit leicht geöffnetem Daumen und Zeigefinger auf eine der zwei SVG-Flächen zie
 | Am kurzen Strich in der Mitte eines Seitenrands | Hand vor oder zurück bewegen | Fläche um die Hochachse drehen |
 | Mit beiden Händen auf derselben Fläche | Abstand ändern oder eine Hand nach vorne bewegen | Größe und Drehung gemeinsam ändern. Der Rahmen wird blau |
 
-Zum Bestätigen die Finger öffnen. Die Brille zeigt die Bewegung sofort, die Monitoransicht übernimmt das Ergebnis beim Loslassen. Mit **Anordnung speichern** lässt sich das bestätigte Layout sichern. Bei Trackingverlust verwirft Lumen die laufende Geste. Die Bedienung betrifft bisher die räumlichen Flächen. Eingaben an andere Anwendungen und die Bedienung einzelner HTML-Elemente per Hand sind noch offen.
+Zum Bestätigen die Finger öffnen. Die Brille zeigt die Bewegung sofort, die Monitoransicht übernimmt das Ergebnis beim Loslassen. Mit **Anordnung speichern** lässt sich das bestätigte Layout sichern. Bei Trackingverlust verwirft Lumen die laufende Geste. Für freigegebene Fenster gilt diese Belegung im Modus **Anordnen**.
 
 Die [Gestentests](tests/gestures.cpp) prüfen unter anderem verdeckte Flächen, unterbrochene Gesten und beide Handseiten. Der [OpenXR-Test](tests/xr_runtime.cpp) simuliert null bis zwei Handtracker. Der Grafiktest liest Rahmenfarben und Positionen aus dem Bildpuffer zurück. **Noch an einer echten Brille zu prüfen** sind Zielgenauigkeit, Greifabstände, Zittern und das Verhalten bei verdeckten Fingern. Details stehen in der [Bedienungsanleitung](docs/bedienung.md).
 

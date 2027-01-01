@@ -8,14 +8,36 @@
 #include <cstdio>
 #include <thread>
 #include <future>
+#include <atomic>
+#include <string_view>
 
 namespace {
 using Microsoft::WRL::ComPtr;
 using lumen::SourceState;
 ComPtr<ID3D11Device> device;
 ComPtr<ID3D11DeviceContext> context;
+bool inputTest=false;
+std::atomic<int> presses{},releases{},wheelDelta{},unexpected{};
 
 LRESULT CALLBACK paint(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_APP+2) {
+        return CreateWindowExW(0,L"LumenCaptureTest",L"Input target",WS_CHILD|WS_VISIBLE,
+            96,32,32,32,window,nullptr,GetModuleHandleW(nullptr),nullptr)!=nullptr;
+    }
+    if(msg==WM_LBUTTONDOWN || msg==WM_LBUTTONUP || msg==WM_MOUSEWHEEL) {
+        if(!GetParent(window)) ++unexpected;
+        if(msg==WM_MOUSEWHEEL) {
+            POINT screen{16,16};
+            ClientToScreen(window,&screen);
+            if(lp!=MAKELPARAM(screen.x,screen.y)) ++unexpected;
+            wheelDelta+=GET_WHEEL_DELTA_WPARAM(wp);
+        } else {
+            if(lp!=MAKELPARAM(16,16)) ++unexpected;
+            if(msg==WM_LBUTTONDOWN) ++presses;
+            else ++releases;
+        }
+        return 0;
+    }
     if(msg==WM_APP+1) {
         ShowWindow(window,wp?SW_SHOWMINNOACTIVE:SW_SHOWNOACTIVATE);
         return 0;
@@ -98,6 +120,47 @@ bool checkPreview(HWND a,HWND b) {
     return false;
 }
 
+struct TestForeground {
+    static inline HWND currentWindow{};
+    static HWND current() { return currentWindow; }
+    static void request(HWND window) { currentWindow=window; }
+};
+
+bool checkInput(HWND a,lumen::WindowCapture& left,lumen::WindowCapture& right) {
+    using enum xoros::PointerKind;
+    const xoros::PointerAction tap{click,0,{.5f,.5f}};
+    const xoros::PointerAction activate{focus,0,{.5f,.5f}};
+    if(!SendMessageW(a,WM_APP+2,0,0) || left.dispatch(activate) || right.dispatch(tap)) return false;
+    left.enableInput(true);
+    if(left.dispatch(tap)) return false;
+    const bool native=left.dispatch(activate);
+    if(!native && (left.inputState()!=lumen::InputState::needsFocus || left.dispatch(tap))) return false;
+    if(presses || releases || wheelDelta) return false;
+    // A background CI process may not own the foreground. In that case
+    // exercise the identical routing logic on our own fixture with a test
+    // focus provider. Neither the host nor the capture session uses it.
+    DWORD pid=0;
+    const DWORD thread=GetWindowThreadProcessId(a,&pid);
+    if(pid!=GetCurrentProcessId()) return false;
+    lumen::WindowInputRouter<TestForeground> fixture(a,pid,thread);
+    fixture.enable(true);
+    if(native) std::puts("Windows granted foreground focus");
+    else std::puts("Windows denied focus, no input forwarded. Testing with simulated focus on our own fixture");
+    auto send=[&](xoros::PointerAction event) {
+        return native?left.dispatch(event):fixture.dispatch(event,224,96);
+    };
+    if(send({click,0,{1,.5f}}) || !send(activate) || !send(tap) ||
+       !send({wheel,0,{.5f,.5f},-2})) return false;
+    const auto start=GetTickCount64();
+    while(!wheelDelta && GetTickCount64()-start<1000) Sleep(5);
+    left.enableInput(false);
+    fixture.enable(false);
+    if(send(tap) || send(activate) || left.dispatch(tap)) return false;
+    std::printf("Button down/up: %d/%d, wheel: %d, unexpected messages: %d\n",
+        int(presses),int(releases),int(wheelDelta),int(unexpected));
+    return presses==1 && releases==1 && wheelDelta==-2*WHEEL_DELTA && !unexpected;
+}
+
 int test(HWND a,HWND b) {
     lumen::WindowCapture left,right;
     color(a,RGB(255,0,0),160);
@@ -116,22 +179,31 @@ int test(HWND a,HWND b) {
     if(!waitFor(left,SourceState::live,1)) return 4;
     color(a,RGB(255,0,0),224);
     if(!waitFor(left,SourceState::live,2,224)) return 5;
+    left.enableInput(true);
+    if(left.inputState()!=lumen::InputState::enabled) return 12;
     SendMessageW(a,WM_APP+1,1,0);
     if(!waitFor(left,SourceState::minimized) || left.image()) return 10;
     SendMessageW(a,WM_APP+1,0,0);
     color(a,RGB(0,0,255),224);
     if(!waitFor(left,SourceState::live,0,224)) return 11;
+    if(left.inputState()!=lumen::InputState::off) return 13;
+    if(inputTest && !checkInput(a,left,right)) return 14;
+    std::puts("Releasing first source");
     left.stop();
     if(left.active() || left.image() || !IsWindow(a)) return 6;
+    std::puts("Refreshing second source");
     color(b,RGB(0,255,0),160);
     if(!waitFor(right,SourceState::live,1)) return 7;
-    SendMessageW(b,WM_CLOSE,0,0);
+    std::puts("Closing second source");
+    PostMessageW(b,WM_CLOSE,0,0);
     if(!waitFor(right,SourceState::closed) || right.image()) return 8;
     std::puts("Two-window capture, live updates, resize, minimize, restore, release and source closure passed");
     return 0;
 }
 }
-int main() {
+int main(int argc,char** argv) {
+    inputTest=argc==2 && std::string_view(argv[1])=="--input";
+    SetProcessDPIAware();
     std::setvbuf(stdout,nullptr,_IONBF,0);
     if(FAILED(RoInitialize(RO_INIT_SINGLETHREADED))) return 1;
     WNDCLASSW cls{};

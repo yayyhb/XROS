@@ -125,13 +125,14 @@
 <output id="xrStatus" aria-live="polite" hidden></output>
 <div id="sources" hidden>
 <div class="sourcePair">
-<div class="row"><strong>Links</strong><output aria-live="polite">SVG</output><lumen-button>Fenster wählen</lumen-button></div>
-<div class="row"><strong>Rechts</strong><output aria-live="polite">SVG</output><lumen-button>Fenster wählen</lumen-button></div>
+<div class="row"><strong>Links</strong><output aria-live="polite">SVG</output><lumen-button data-share>Fenster wählen</lumen-button><lumen-button data-mode hidden>Bedienen</lumen-button></div>
+<div class="row"><strong>Rechts</strong><output aria-live="polite">SVG</output><lumen-button data-share>Fenster wählen</lumen-button><lumen-button data-mode hidden>Bedienen</lumen-button></div>
 </div>
-<small>Das Livebild erscheint in Direct3D und in der Brille. Die Bedienelemente hier steuern weiterhin die SVGs.</small>
+<small>Das Livebild erscheint in Direct3D und in der Brille. „Bedienen“ erlaubt Klicks und Scrollen für das jeweilige Fenster.</small>
+<p id="controlHelp" hidden>Erster Klick oder kurzer Griff zum Fokussieren. Bei grünem Rahmen erneut klicken oder Daumen und Zeigefinger kurz schließen und öffnen. Zum Scrollen geschlossen nach oben oder unten ziehen oder das Mausrad nutzen. „Anordnen“ beendet die Eingabe.</p>
 <dialog id="sourcePicker" aria-labelledby="pickerHeading">
 <h3 id="pickerHeading">Fenster freigeben</h3>
-<p>Nur das ausgewählte Fenster wird lokal angezeigt. Ton und Eingaben bleiben bei der Anwendung.</p>
+<p>Nur das ausgewählte Fenster wird lokal angezeigt. Die Eingabe ist zunächst ausgeschaltet.</p>
 <select size="7" aria-label="Geöffnete Fenster"></select>
 <p id="noSources" hidden>Kein verfügbares Fenster. Öffne eine Anwendung oder stelle ein minimiertes Fenster wieder her.</p>
 <div class="row">

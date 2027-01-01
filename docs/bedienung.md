@@ -1,6 +1,22 @@
 # Bedienung im Raum
 
-## Im Prototyp mit den Händen arbeiten
+## Eine Anwendung bedienen
+
+Eine Fensterfreigabe beginnt im Modus **Anordnen**. Unter **Komponenten → Raumansicht** lässt sich für jede live angezeigte Quelle separat **Bedienen** wählen. An dieser Fläche sind die Griffe zum Verschieben, Drehen und Skalieren dann ausgeblendet.
+
+| Rahmen im Bedienmodus | Bedeutung | Nächste Aktion |
+|---|---|---|
+| Gelb | Die Fläche wartet auf Fokus | Im sichtbaren Fensterinhalt kurz greifen und loslassen. Die Anwendung erhält dabei keinen Klick. |
+| Grün | Die Anwendung ist fokussiert | Kurz greifen und öffnen für einen Linksklick. Für Bildlauf geschlossen nach oben oder unten ziehen. |
+| Rot | Windows hat den Fokuswechsel abgelehnt oder das Ziel ist ungültig | Status am PC lesen. Falls nötig die Anwendung am PC aktivieren und im Fensterinhalt erneut fokussieren. |
+
+Ein kurzer Griff dauert höchstens 450 ms. Lumen merkt sich den Punkt beim Schließen der Finger. Nach einer deutlichen Bewegung, beim Verlassen der Fläche oder bei einem unterbrochenen Handsignal wird kein Klick ausgelöst. Bereits ausgeführte Scrollschritte bleiben wirksam.
+
+Am Monitor gelten dieselben Fokusregeln für einen kurzen Linksklick in der Direct3D-Vorschau. Zum Scrollen das Mausrad benutzen. Bei einem Fokuswechsel kann das Quellfenster die Vorschau verdecken. Dann beide Fenster nebeneinander anordnen.
+
+**Anordnen** beendet die Eingabefreigabe, während das Fensterbild live bleibt. **Freigabe beenden** entfernt auch das Livebild. Nach dem Minimieren oder einer Änderung der Bildgröße ist die Bedienung erneut zu aktivieren.
+
+## Mit den Händen anordnen
 
 Unter **Komponenten → Raumansicht → XR starten** erscheint der Status der OpenXR-Sitzung. Bei verfügbarem Handtracking die Hand vor den Körper halten. Den weißen Punkt mit der Mitte zwischen Daumen und Zeigefingerspitze führen. Die gedachte Linie von der Mitte zwischen den Augen durch die Fingerspitzen bestimmt das Ziel. Bei Überlagerung trifft sie die vorderste sichtbare Fläche an dieser Stelle.
 

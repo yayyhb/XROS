@@ -1,5 +1,6 @@
 #pragma once
 #include "workspace.hpp"
+#include "pointer.hpp"
 #include <algorithm>
 #include <array>
 
@@ -30,6 +31,8 @@ class Gestures {
         Point uv{};
     };
     Finger fingers[2]{};
+    PointerGesture contact;
+    PointerAction event{};
     int panel=-1,owner=-1;
     bool paired=false;
     Surface base{},candidate{};
@@ -75,6 +78,21 @@ class Gestures {
     }
 public:
     void cancel() { *this=Gestures{}; }
+    PointerAction action() const { return event; }
+    // Invert the desktop camera's rotation by transposing its orthonormal
+    // basis. The room viewport is 2:1, with a 90 degree horizontal FOV.
+    static int monitorPick(const Workspace& room,unsigned visible,Point viewport,Point& uv) {
+        if(!(viewport.x>=0 && viewport.x<1 && viewport.y>=0 && viewport.y<1)) return -1;
+        const auto& c=room.camera();
+        const auto component=[&](Pos basis) {
+            const auto v=c.toView(basis);
+            return (2*viewport.x-1)*v.x+(.5f-viewport.y)*v.y+v.z;
+        };
+        const Pos eye{c.x,c.y,c.z};
+        const Pos p{c.x+component({c.x+1,c.y,c.z}),c.y+component({c.x,c.y+1,c.z}),
+                    c.z+component({c.x,c.y,c.z+1})};
+        return Gestures{}.pick(room,visible,eye,p,uv);
+    }
     int grabbed() const { return panel; }
     bool twoHands() const { return paired; }
     bool hovered(int i) const { return fingers[0].target==i || fingers[1].target==i; }
@@ -87,7 +105,8 @@ public:
 
     // Only a deliberate opening commits. The host can discard the entire
     // preview on tracking loss without undoing unrelated layout changes.
-    bool update(Workspace& room,const HandFrame& frame,unsigned visible) {
+    bool update(Workspace& room,const HandFrame& frame,unsigned visible,const InputTargets& targets={}) {
+        event={};
         if(!valid(frame.head) || room.moving() || (panel>=0 && !(visible&(1u<<panel)))) {
             cancel();
             return false;
@@ -100,7 +119,10 @@ public:
             p[i]=sample.midpoint();
             if(!sample.tracked || !valid(sample.thumb) || !valid(sample.index) ||
                !valid(p[i]) || p[i].z-frame.head.z<.08f) {
-                if(panel>=0 && (i==owner || paired)) { cancel();return false; }
+                if((panel>=0 && (i==owner || paired)) || (contact.active() && i==owner)) {
+                    cancel();
+                    return false;
+                }
                 f={};
                 continue;
             }
@@ -113,6 +135,17 @@ public:
                 f.closed=true;
             }
         }
+        if(contact.active()) {
+            const auto& f=fingers[owner];
+            Point image{};
+            if(fingers[1-owner].closed || !targets.allows(f.target) ||
+               !targets.area[f.target].map(f.uv,image)) {
+                cancel();
+                return false;
+            }
+            event=contact.move(f.target,image,!f.closed,targets);
+            return false;
+        }
         if(panel>=0 && (!fingers[owner].closed || (paired && !fingers[1-owner].closed))) {
             const bool accepted=room.setPose(panel,candidate);
             panel=owner=-1;
@@ -122,6 +155,13 @@ public:
         if(panel<0) {
             for(int i=0;i<2;++i) if(pressed[i] && fingers[i].target>=0) {
                 owner=i;
+                const int target=fingers[i].target;
+                if(targets.allows(target)) {
+                    Point image{};
+                    if(!fingers[1-i].closed && targets.area[target].map(fingers[i].uv,image))
+                        contact.begin(target,image,targets);
+                    return false;
+                }
                 panel=fingers[i].target;
                 grip=fingers[i].uv;
                 candidate=room.view(panel);

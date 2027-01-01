@@ -300,7 +300,7 @@
       status.textContent=messages[state]??messages.init;
       if(state==='active') {
         status.textContent+=hands
-          ? ' Auf eine Fläche zeigen, bis der Rahmen weiß wird. Daumen und Zeigefinger schließen und zum Bestätigen öffnen. In der Mitte verschieben, an einer Ecke skalieren, am Seitengriff vor oder zurück bewegen zum Drehen.'
+          ? ' Zum Anordnen auf eine Fläche zeigen, bis der Rahmen weiß wird. Daumen und Zeigefinger schließen und zum Bestätigen öffnen. In der Mitte verschieben, an einer Ecke skalieren, am Seitengriff vor oder zurück bewegen zum Drehen.'
           : ' Handtracking nicht verfügbar. Flächen am PC anordnen.';
         if(hands===2) status.textContent+=' Mit beiden Händen dieselbe Fläche greifen, um sie zu skalieren und zu drehen.';
       }

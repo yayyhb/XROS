@@ -41,6 +41,14 @@ Bei jedem Start und nach einem Gerätewechsel werden vorhandene Schnittstellen, 
 
 Bei visionOS setzt der direkte Zugriff auf ARKit-Daten laut [Apple](https://developer.apple.com/design/human-interface-guidelines/privacy/) einen Full Space voraus. Für Handtracking und Raumdaten sind Berechtigungen nötig. Der Kern soll daher auch mit Systemaktionen ohne rohe Handdaten arbeiten.
 
+## Eingaben in Phase 9
+
+Die [Trefferberechnung](../include/xoros/gestures.hpp) ermittelt die vorderste sichtbare Fläche. Shader und Eingabe verwenden dieselbe [Bildgröße innerhalb des Rahmens](../include/xoros/pointer.hpp). Nur Treffer im Livebild liefern normalisierte Bildkoordinaten. Die WebView kann die Bedienung einer Fläche erlauben oder beenden. Sie liefert weder Eingabekoordinaten noch Zielhandles.
+
+Der erste kurze Griff fordert den Windows-Fokus an. Erst ein weiterer Griff auf der fokussierten Fläche darf einen Klick auslösen. Der Klick entsteht beim Öffnen, sodass beim Abbruch keine Maustaste während einer Handbewegung gedrückt bleibt. Vertikales Ziehen löst pro 5,5 Prozent der Bildhöhe einen Scrollschritt aus. Die Weiterleitung beginnt erst nach erfolgreichem Abschluss des XR-Bilds.
+
+Der [Windows-Adapter](../src/window_input.hpp) prüft die Freigabe über den zugehörigen Quellenadapter, die Fensteridentität, Sichtbarkeit, Größe und den Vordergrund. Er ordnet physische Bildpunkte dem Clientbereich und gegebenenfalls einem untergeordneten Fenster desselben Prozesses zu. Er verwendet fensterbezogene Nachrichten für [Linksklicks](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-lbuttondown) und [Mausradbewegungen](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-mousewheel). Ein erfolgreiches [PostMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew) bestätigt die Aufnahme in die Nachrichtenwarteschlange. Wie die Anwendung die Nachricht verarbeitet, entscheidet sie selbst.
+
 ## Speicherung und Freigabe
 
 - Lokal je Arbeitsbereich eine versionierte Layoutdatei speichern. Jede Fläche enthält Quellenreferenz, Bezugspunkt, relative Position in Metern, Rotation, Breite, Höhe und Gruppenzugehörigkeit. Keine Fensterbilder, Raumvideos oder Zugangsdaten speichern.
